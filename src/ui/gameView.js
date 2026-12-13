@@ -198,8 +198,8 @@ export class GameView {
         else this.collapsed.add(data.cat);
         break;
       case 'save':
-        this.callbacks.onSave(world);
-        this.toast('Game saved.');
+        if (this.callbacks.onSave(world)) this.toast('Game saved.');
+        else this.toast('Saving is not available in this browser.', 'warn');
         break;
       case 'load':
         this.callbacks.onLoad();

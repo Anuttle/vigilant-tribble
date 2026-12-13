@@ -19,7 +19,14 @@ function storage() {
 function startGame(game) {
   view?.destroy();
   view = new GameView(app, game, {
-    onSave: (world) => storage()?.setItem(SAVE_KEY, saveGame(world)),
+    onSave: (world) => {
+      try {
+        storage()?.setItem(SAVE_KEY, saveGame(world));
+        return true;
+      } catch {
+        return false;
+      }
+    },
     onLoad: () => {
       const saved = storage()?.getItem(SAVE_KEY);
       if (saved) startGame(loadGame(saved));
