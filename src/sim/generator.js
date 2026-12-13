@@ -1,0 +1,147 @@
+import { createCharacter } from './character.js';
+import { setRelationship, adjustRelationship } from './relationships.js';
+import { stageAgeRange, stageOf, ageInYears } from './lifeStages.js';
+import { openJobs, assignJob } from './jobs.js';
+import { distance } from './locations.js';
+
+/**
+ * Populate a fresh world with households built from the era's data
+ * (names, homes, jobs, life stages). Works for any era.
+ */
+export function populateWorld(world, { households = world.era.population.households } = {}) {
+  const { era, rng } = world;
+  const usedSurnames = new Set();
+
+  for (let i = 0; i < households; i++) {
+    const surname = pickUnique(rng, era.names.surnames, usedSurnames);
+    const household = world.addHousehold({
+      id: world.newId('h'),
+      name: surname,
+      funds: Math.round(era.economy.startingFunds * rng.float(0.5, 1.6)),
+      homeId: null,
+      memberIds: [],
+      inDebt: false,
+    });
+    household.homeId = createHome(world, household).id;
+    buildFamily(world, household, rng.weighted(era.population.compositions, (c) => c.weight).members);
+  }
+
+  // Neighbours know each other a little; some are already friends.
+  const people = world.livingCharacters().filter((c) => stageOf(world, c) !== 'baby');
+  for (const c of people) {
+    for (const other of rng.sample(people, 3)) {
+      if (other.id === c.id || other.householdId === c.householdId) continue;
+      adjustRelationship(c, other, { friendship: rng.int(-10, 45) });
+    }
+  }
+
+  // Employment.
+  for (const c of rng.shuffle(people)) {
+    const stage = stageOf(world, c);
+    const wantsJob = stage === 'adult' ? 0.85 : stage === 'elder' && !era.retirement ? 0.6 : 0;
+    if (!rng.chance(wantsJob)) continue;
+    const options = openJobs(world, c);
+    if (options.length) assignJob(world, c, rng.weighted(options, (j) => 1 + (c.skills[j.skill] ?? 0)));
+  }
+  for (const c of people) if (stageOf(world, c) === 'elder' && era.retirement && !c.jobId) c.retired = true;
+
+  for (const c of world.livingCharacters()) c.lastStage = stageOf(world, c);
+  world.log = [];
+  world.record(`Welcome to ${era.settingName}, ${era.name}.`, { importance: 'major', kind: 'event' });
+}
+
+function createHome(world, household) {
+  const { era, rng } = world;
+  const { area, labels } = era.homes;
+  const others = [...world.locations.values()];
+  let spot = { x: 50, y: 50 };
+  for (let tries = 0; tries < 60; tries++) {
+    spot = { x: rng.int(area.x[0], area.x[1]), y: rng.int(area.y[0], area.y[1]) };
+    if (others.every((o) => distance(o, spot) > 8)) break;
+  }
+  return world.addLocation({
+    id: `home-${household.id}`,
+    name: `${household.name} ${rng.pick(labels)}`,
+    type: 'home',
+    icon: era.homes.icon,
+    tags: ['home'],
+    householdId: household.id,
+    ...spot,
+  });
+}
+
+/**
+ * members: list of role codes:
+ *   'adult' | 'elder' | 'child' | 'teen' | 'baby' — an independent person
+ *   'couple' / 'elderCouple' — two partners
+ * Children are linked to the first adult(s) in the household as parents.
+ */
+function buildFamily(world, household, members) {
+  const { era, rng } = world;
+  const parents = [];
+
+  const usedNames = new Set();
+  const make = (stage, sex = rng.chance(0.5) ? 'female' : 'male') => {
+    const [lo, hi] = stageAgeRange(era, stage);
+    const c = createCharacter(world, {
+      firstName: pickUnique(rng, era.names[sex], usedNames),
+      lastName: household.name,
+      sex,
+      ageYears: rng.int(lo, Math.min(hi, lo + 25)),
+      householdId: household.id,
+      locationId: household.homeId,
+      parentIds: ['child', 'teen', 'baby'].includes(stage) ? parents.map((p) => p.id) : [],
+    });
+    household.memberIds.push(c.id);
+    return c;
+  };
+
+  for (const role of members) {
+    if (role === 'couple' || role === 'elderCouple') {
+      const stage = role === 'couple' ? 'adult' : 'elder';
+      const a = make(stage, 'female');
+      const b = make(stage, 'male');
+      // Keep couples close in age, without pushing anyone out of their stage.
+      const [lo, hi] = stageAgeRange(era, stage);
+      const ageA = ageInYears(world, a);
+      const targetAge = Math.min(hi, Math.max(lo + 1, ageA + rng.float(-4, 4)));
+      b.birthDay += (ageInYears(world, b) - targetAge) * era.daysPerYear;
+      b.lifespanYears = Math.max(b.lifespanYears, targetAge + 2);
+      a.partnerId = b.id;
+      b.partnerId = a.id;
+      a.married = b.married = rng.chance(era.marriage?.marriedChance ?? 0.7);
+      setRelationship(a, b, { friendship: rng.int(50, 85), romance: rng.int(55, 90) });
+      if (stage === 'adult') parents.push(a, b);
+    } else {
+      const c = make(role);
+      if (role === 'adult' && parents.length === 0) parents.push(c);
+      else if (['child', 'teen', 'baby'].includes(role)) {
+        for (const p of parents) {
+          p.childIds.push(c.id);
+          setRelationship(c, p, { friendship: rng.int(40, 80), romance: 0 });
+        }
+      }
+    }
+  }
+
+  // Siblings.
+  const kids = household.memberIds.map((id) => world.getCharacter(id)).filter((c) => c.parentIds.length);
+  for (const a of kids) for (const b of kids) if (a.id < b.id) setRelationship(a, b, { friendship: rng.int(10, 60), romance: 0 });
+
+  // Parents must be old enough for their children.
+  for (const kid of kids) {
+    for (const p of parents) {
+      const gap = ageInYears(world, p) - ageInYears(world, kid);
+      const minGap = era.lifeStages.find((s) => s.id === 'adult').from;
+      if (gap < minGap) p.birthDay -= (minGap - gap + rng.int(0, 6)) * era.daysPerYear;
+      if (p.lifespanYears < ageInYears(world, p) + 3) p.lifespanYears = ageInYears(world, p) + rng.int(5, 20);
+    }
+  }
+}
+
+function pickUnique(rng, pool, used) {
+  const free = pool.filter((n) => !used.has(n));
+  const name = rng.pick(free.length ? free : pool);
+  used.add(name);
+  return name;
+}

@@ -1,0 +1,49 @@
+/** Small presentation helpers shared by the UI. */
+
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ESCAPES[ch]);
+}
+
+export function formatDuration(minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  if (!h) return `${m}m`;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+export function householdColor(householdId = '') {
+  let hash = 0;
+  for (const ch of householdId) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return `hsl(${(hash * 47) % 360} 70% 62%)`;
+}
+
+export function moodEmoji(score) {
+  if (score < 20) return '😫';
+  if (score < 40) return '😟';
+  if (score < 60) return '😐';
+  if (score < 80) return '🙂';
+  return '😄';
+}
+
+export function needColor(value) {
+  if (value < 20) return '#ef5350';
+  if (value < 45) return '#ffb74d';
+  return '#81c784';
+}
+
+export const CATEGORY_LABELS = {
+  needs: 'Needs',
+  rest: 'Rest',
+  social: 'Social & Romance',
+  leisure: 'Fun & Hobbies',
+  work: 'Work & Career',
+};
+
+/** Set innerHTML only when it actually changed (keeps hover/scroll/clicks stable). */
+export function setHTML(el, html) {
+  if (el && el.__html !== html) {
+    el.innerHTML = html;
+    el.__html = html;
+  }
+}

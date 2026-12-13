@@ -1,0 +1,100 @@
+import {
+  sleepAction,
+  napAction,
+  mealAction,
+  hygieneAction,
+  activityAction,
+  babyActions,
+  workAction,
+  schoolAction,
+  findJobAction,
+  quitJobAction,
+  retireAction,
+  standardSocialActions,
+  interaction,
+  ADULTS,
+  YOUNG,
+} from '../../sim/actions/library.js';
+import { getRelationship } from '../../sim/relationships.js';
+
+const TEEN_UP = ['teen', 'adult', 'elder'];
+const knowsWell = (min) => ({ actor, target }) => getRelationship(actor, target.id).friendship >= min || 'only with people you know';
+
+export const actions = [
+  // --- needs --------------------------------------------------------------
+  sleepAction({ label: 'Sleep in bed' }),
+  napAction({ label: 'Nap on the couch' }),
+  mealAction({ id: 'cook', label: 'Cook a meal', stages: TEEN_UP, duration: 60, cost: 4, hunger: 50, skill: 'cooking', extraNeeds: { fun: 5 } }),
+  mealAction({ id: 'takeout', label: 'Order takeout', duration: 40, cost: 25, hunger: 55 }),
+  mealAction({ id: 'cafe', label: 'Grab a bite at the café', where: 'food', duration: 45, cost: 15, hunger: 40, hours: [6, 21], extraNeeds: { social: 10, energy: 5 } }),
+  mealAction({ id: 'sandwich', label: 'Make a sandwich', duration: 20, hunger: 35 }),
+  mealAction({ id: 'snack', label: 'Grab a snack', where: 'here', duration: 10, cost: 3, hunger: 15 }),
+  hygieneAction({ id: 'shower', label: 'Take a shower' }),
+  hygieneAction({ id: 'bath', label: 'Take a bubble bath', duration: 60, hygiene: 100, extraNeeds: { fun: 15, energy: 5 } }),
+  ...babyActions(),
+
+  // --- fun, hobbies & self-improvement -------------------------------------
+  activityAction({ id: 'phone', label: 'Scroll social media', duration: 30, needs: { fun: 14, social: 8, energy: -2 }, tags: ['screens'], score: () => -2 }),
+  activityAction({ id: 'videoGames', label: 'Play video games', where: 'home', duration: 90, needs: { fun: 40, energy: -5 }, skills: { logic: 0.2 }, tags: ['screens'] }),
+  activityAction({ id: 'stream', label: 'Binge a streaming series', where: 'home', duration: 120, needs: { fun: 35, energy: 5 }, tags: ['screens', 'rest'] }),
+  activityAction({ id: 'read', label: 'Read a novel', where: 'home', duration: 60, needs: { fun: 20 }, skills: { logic: 0.3, creativity: 0.2 }, tags: ['reading'] }),
+  activityAction({ id: 'study', label: 'Study at the library', where: 'learning', duration: 120, hours: [9, 20], needs: { fun: -5, energy: -5 }, skills: { logic: 1 }, tags: ['learning', 'skill'] }),
+  activityAction({ id: 'onlineCourse', label: 'Take an online course', where: 'home', duration: 90, cost: 10, stages: TEEN_UP, needs: { fun: -3 }, skills: { logic: 0.6, creativity: 0.3 }, tags: ['learning', 'skill', 'screens'] }),
+  activityAction({ id: 'gym', label: 'Work out at the gym', where: 'fitness', duration: 90, cost: 5, hours: [5, 23], stages: TEEN_UP, needs: { energy: -20, hygiene: -30, fun: 10 }, skills: { fitness: 1 }, tags: ['fitness', 'skill'] }),
+  activityAction({ id: 'jog', label: 'Go for a jog', where: 'outdoors', duration: 45, hours: [6, 21], needs: { energy: -15, hygiene: -20, fun: 15 }, skills: { fitness: 0.6 }, tags: ['fitness'] }),
+  activityAction({ id: 'paint', label: 'Paint', where: 'home', duration: 90, needs: { fun: 25 }, skills: { creativity: 0.8 }, tags: ['art', 'skill'] }),
+  activityAction({ id: 'makeMusic', label: 'Make beats on a laptop', where: 'home', duration: 90, stages: TEEN_UP, needs: { fun: 30 }, skills: { creativity: 0.6, logic: 0.1 }, tags: ['art', 'screens'] }),
+  activityAction({ id: 'cookingVideo', label: 'Practice recipes from videos', where: 'home', duration: 90, cost: 10, stages: TEEN_UP, needs: { fun: 10, hunger: 20 }, skills: { cooking: 0.9 }, tags: ['food', 'skill', 'screens'] }),
+  activityAction({ id: 'park', label: 'Hang out at the park', where: 'outdoors', duration: 60, hours: [7, 21], needs: { fun: 20, social: 10 }, tags: ['outdoors'] }),
+  activityAction({ id: 'playground', label: 'Play at the playground', where: 'outdoors', duration: 60, hours: [7, 20], stages: ['child'], needs: { fun: 40, social: 15, energy: -10, hygiene: -10 } }),
+  activityAction({ id: 'drinks', label: 'Go out for drinks', where: 'nightlife', duration: 120, cost: 25, hours: [17, 24], stages: ADULTS, needs: { social: 30, fun: 35, energy: -10 }, tags: ['nightlife'] }),
+  activityAction({ id: 'shopping', label: 'Go shopping', where: 'shop', duration: 60, cost: 40, hours: [8, 22], needs: { fun: 25 }, tags: ['shopping'] }),
+  activityAction({
+    id: 'homework',
+    label: 'Do homework',
+    where: 'home',
+    duration: 60,
+    stages: YOUNG,
+    needs: { fun: -10 },
+    skills: { logic: 0.6 },
+    tags: ['learning', 'skill'],
+    score: ({ clock }) => (clock.dayOfWeek < 5 && clock.hour >= 15 && clock.hour < 20 ? 8 : -4),
+  }),
+
+  // --- work ---------------------------------------------------------------
+  workAction({ label: 'Go to work' }),
+  schoolAction({ label: 'Go to school' }),
+  findJobAction({ label: 'Browse job listings online' }),
+  quitJobAction(),
+  retireAction(),
+
+  // --- social -------------------------------------------------------------
+  ...standardSocialActions(),
+  interaction({
+    id: 'videoCall',
+    label: 'Video call',
+    where: 'here',
+    remote: true,
+    duration: 30,
+    needs: { social: 20 },
+    friendship: [2, 5],
+    tags: ['screens'],
+    available: knowsWell(10),
+    successText: ({ actor, target }) => `${actor.firstName} video-called ${target.firstName} to catch up.`,
+  }),
+  interaction({
+    id: 'meme',
+    label: 'Send a funny meme',
+    where: 'here',
+    remote: true,
+    duration: 10,
+    needs: { social: 8, fun: 5 },
+    targetNeeds: { fun: 8 },
+    friendship: [1, 4],
+    baseChance: 0.65,
+    tags: ['screens', 'humor'],
+    available: knowsWell(5),
+    successText: ({ actor, target }) => `${target.firstName} LOL'd at a meme from ${actor.firstName}.`,
+    failureText: ({ actor, target }) => `${target.firstName} left ${actor.firstName}'s meme on read.`,
+  }),
+];

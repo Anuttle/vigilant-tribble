@@ -1,0 +1,15 @@
+{
+  "name": "lifelines",
+  "version": "0.1.0",
+  "description": "A life simulation across eras where you can take over any character at will.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node tools/serve.js",
+    "test": "node --test \"tests/**/*.test.js\"",
+    "sim": "node tools/headless.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

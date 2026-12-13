@@ -1,0 +1,80 @@
+import { defineEra } from '../defineEra.js';
+import { names } from './names.js';
+import { actions } from './actions.js';
+import { events } from './events.js';
+
+const WEEKDAYS = [0, 1, 2, 3, 4];
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+
+export const modern = defineEra({
+  id: 'modern',
+  name: 'Modern Day',
+  settingName: 'Maple Hollow',
+  startYear: 2026,
+  blurb: 'Smartphones, side hustles and Saturday brunch in a small American town.',
+  theme: { accent: '#4fc3f7', ground: '#1d2b22' },
+
+  daysPerYear: 28,
+  lifeStages: [
+    { id: 'baby', label: 'Baby', from: 0 },
+    { id: 'child', label: 'Child', from: 3 },
+    { id: 'teen', label: 'Teen', from: 13 },
+    { id: 'adult', label: 'Adult', from: 18 },
+    { id: 'elder', label: 'Elder', from: 65 },
+  ],
+  lifespan: { mean: 82, sd: 8 },
+  fertility: { maxAge: 45, chance: 0.5, pregnancyDays: 7 },
+  marriage: { marriedChance: 0.6, takeSurname: false },
+  retirement: true,
+  travel: { minutesPerUnit: 0.45, minimum: 10, mode: 'car & bus' },
+
+  currency: { symbol: '$' },
+  economy: { startingFunds: 1500, dailyCostPerPerson: 55, pension: 90 },
+
+  skills: {
+    cooking: 'Cooking',
+    fitness: 'Fitness',
+    charisma: 'Charisma',
+    logic: 'Logic',
+    creativity: 'Creativity',
+  },
+
+  names,
+
+  locations: [
+    { id: 'techhub', name: 'Northside Tech Campus', icon: '💻', x: 14, y: 12, tags: ['work'] },
+    { id: 'cityhall', name: 'City Hall', icon: '🏛️', x: 36, y: 10, tags: ['work'] },
+    { id: 'hospital', name: 'Mercy General Hospital', icon: '🏥', x: 60, y: 12, tags: ['work'] },
+    { id: 'school', name: 'Lincoln School', icon: '🏫', x: 86, y: 14, tags: ['school', 'work'] },
+    { id: 'cafe', name: 'Bean There Café', icon: '☕', x: 26, y: 32, tags: ['food', 'social', 'work'] },
+    { id: 'gym', name: 'IronWorks Gym', icon: '🏋️', x: 46, y: 30, tags: ['fitness', 'work'] },
+    { id: 'park', name: 'Riverside Park', icon: '🌳', x: 68, y: 34, tags: ['outdoors', 'social'] },
+    { id: 'market', name: 'FreshMart', icon: '🛒', x: 88, y: 38, tags: ['shop', 'work'] },
+    { id: 'bar', name: 'The Copper Fox', icon: '🍸', x: 8, y: 40, tags: ['nightlife', 'food', 'social', 'work'] },
+    { id: 'library', name: 'Public Library', icon: '📚', x: 52, y: 46, tags: ['learning', 'work'] },
+  ],
+  homes: { icon: '🏠', labels: ['House', 'Apartment', 'Townhouse', 'Bungalow'], area: { x: [6, 94], y: [58, 93] } },
+  school: { locationId: 'school', hours: [8, 15], days: WEEKDAYS, skill: 'logic' },
+
+  jobs: [
+    { id: 'developer', title: 'Software Developer', locationId: 'techhub', wage: 48, skill: 'logic', hours: [9, 17], slots: 3 },
+    { id: 'designer', title: 'Graphic Designer', locationId: 'techhub', wage: 36, skill: 'creativity', hours: [10, 18] },
+    { id: 'clerk', title: 'City Clerk', locationId: 'cityhall', wage: 26, skill: 'charisma', hours: [8, 16] },
+    { id: 'nurse', title: 'Nurse', locationId: 'hospital', wage: 38, skill: 'logic', hours: [7, 15], days: [0, 1, 2, 4, 5], slots: 3 },
+    { id: 'doctor', title: 'Doctor', locationId: 'hospital', wage: 75, skill: 'logic', hours: [8, 18], slots: 1, requires: (c) => c.skills.logic >= 3 },
+    { id: 'teacher', title: 'Teacher', locationId: 'school', wage: 32, skill: 'charisma', hours: [8, 16], slots: 3 },
+    { id: 'barista', title: 'Barista', locationId: 'cafe', wage: 16, skill: 'cooking', hours: [6, 14], days: EVERY_DAY, minAge: 16 },
+    { id: 'bartender', title: 'Bartender', locationId: 'bar', wage: 19, skill: 'charisma', hours: [17, 24], days: [2, 3, 4, 5, 6] },
+    { id: 'trainer', title: 'Personal Trainer', locationId: 'gym', wage: 26, skill: 'fitness', hours: [7, 15] },
+    { id: 'cashier', title: 'Cashier', locationId: 'market', wage: 15, skill: 'charisma', hours: [8, 16], days: EVERY_DAY, minAge: 16 },
+    { id: 'librarian', title: 'Librarian', locationId: 'library', wage: 24, skill: 'logic', hours: [9, 17], slots: 1 },
+  ],
+
+  traits: {
+    techie: { label: 'Tech-Savvy', affinity: { screens: 8 } },
+    influencer: { label: 'Wannabe Influencer', affinity: { screens: 6, social: 4, shopping: 5 } },
+  },
+
+  actions,
+  events,
+});

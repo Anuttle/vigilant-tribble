@@ -1,0 +1,520 @@
+import { MapView } from './mapView.js';
+import { esc, formatDuration, householdColor, moodEmoji, needColor, CATEGORY_LABELS, setHTML } from './format.js';
+import { NEEDS, NEED_IDS, moodScore, moodLabel } from '../sim/needs.js';
+import { fullName } from '../sim/character.js';
+import { stageOf, ageLabel } from '../sim/lifeStages.js';
+import { getRelationship, relationshipLabel } from '../sim/relationships.js';
+import { canPerform, actionCost, makeContext } from '../sim/actions/engine.js';
+import { resolveDestination, jobOf } from '../sim/locations.js';
+import { rankOptions } from '../sim/ai/utility.js';
+import { possess, release, enqueue, removeFromQueue, stopCurrent } from '../sim/control.js';
+import { formatYear } from '../core/clock.js';
+
+/** Ticks per real second for each speed setting. */
+const SPEEDS = [0, 3, 10, 40];
+const PANEL_INTERVAL_MS = 200;
+
+/**
+ * Browser front-end for one running game. Reads world state and calls the
+ * same public sim APIs (possess / enqueue / release) that tests use.
+ */
+export class GameView {
+  constructor(root, game, { onSave, onLoad, onMenu }) {
+    this.root = root;
+    this.world = game.world;
+    this.sim = game.sim;
+    this.callbacks = { onSave, onLoad, onMenu };
+    this.speed = 1;
+    this.selectedId = this.world.possessedCharacters()[0]?.id ?? null;
+    this.logTab = 'highlights';
+    this.filter = '';
+    this.modal = null;
+    this.doNow = false;
+    this.collapsed = new Set(['work']);
+    this.accumulator = 0;
+    this.lastPanelRender = 0;
+    this.unsubscribers = [];
+    this.running = false;
+  }
+
+  // ---------------------------------------------------------------------
+  // lifecycle
+  // ---------------------------------------------------------------------
+
+  mount() {
+    const { era } = this.world;
+    this.root.style.setProperty('--accent', era.theme?.accent ?? '#4fc3f7');
+    this.root.style.setProperty('--ground', era.theme?.ground ?? '#1d2b22');
+    this.root.innerHTML = `
+      <header class="topbar">
+        <div class="brand">Lifelines <span class="era-name">${esc(era.name)} · ${esc(era.settingName)}</span></div>
+        <div class="clock"><span class="time" id="time"></span><span class="date" id="date"></span></div>
+        <div class="speed" role="group" aria-label="Speed">
+          ${['⏸', '▶', '▶▶', '▶▶▶'].map((s, i) => `<button data-speed="${i}" title="Hotkey ${i === 0 ? 'Space' : i}">${s}</button>`).join('')}
+        </div>
+        <div class="menu-buttons">
+          <button data-cmd="save">💾 Save</button>
+          <button data-cmd="load">📂 Load</button>
+          <button data-cmd="menu">🏠 Eras</button>
+        </div>
+      </header>
+      <div id="banner"></div>
+      <main class="layout">
+        <aside class="panel people">
+          <input id="search" type="search" placeholder="Search people…" autocomplete="off">
+          <div id="people"></div>
+        </aside>
+        <section class="center">
+          <div class="map-wrap panel"><svg id="map" role="img" aria-label="Town map"></svg></div>
+          <div class="panel log-panel">
+            <div class="tabs">
+              <button data-log="highlights">Highlights</button>
+              <button data-log="selected">Selected person</button>
+              <button data-log="all">Everything</button>
+            </div>
+            <div id="log"></div>
+          </div>
+        </section>
+        <aside class="panel inspector" id="inspector">
+          <div id="inspTop"></div><div id="inspSuggest"></div><div id="inspControls"></div><div id="inspBottom"></div>
+        </aside>
+      </main>
+      <div id="modal"></div>
+      <div id="toasts"></div>`;
+
+    this.mapView = new MapView(this.root.querySelector('#map'), this.world);
+    this.el = Object.fromEntries(['time', 'date', 'banner', 'people', 'inspTop', 'inspSuggest', 'inspControls', 'inspBottom', 'log', 'modal', 'toasts'].map((id) => [id, this.root.querySelector(`#${id}`)]));
+
+    this.onClick = (e) => this.handleClick(e);
+    this.onKey = (e) => this.handleKey(e);
+    this.root.addEventListener('click', this.onClick);
+    window.addEventListener('keydown', this.onKey);
+    this.root.querySelector('#search').addEventListener('input', (e) => {
+      this.filter = e.target.value.toLowerCase();
+      this.renderPanels(true);
+    });
+
+    const { bus } = this.world;
+    this.unsubscribers.push(
+      bus.on('death', (e) => e.wasPossessed && this.onPossessedDeath(e)),
+      bus.on('playerActionRejected', (e) => this.toast(`Can't do that: ${e.reason}`, 'warn')),
+    );
+
+    this.running = true;
+    this.lastFrame = performance.now();
+    requestAnimationFrame((t) => this.frame(t));
+    this.renderPanels(true);
+  }
+
+  destroy() {
+    this.running = false;
+    this.root.removeEventListener('click', this.onClick);
+    window.removeEventListener('keydown', this.onKey);
+    this.unsubscribers.forEach((off) => off());
+  }
+
+  frame(now) {
+    if (!this.running) return;
+    const dt = Math.min(0.25, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    if (!this.modal) {
+      this.accumulator += dt * SPEEDS[this.speed];
+      while (this.accumulator >= 1) {
+        this.sim.tick();
+        this.accumulator -= 1;
+      }
+    }
+    this.mapView.render({ selectedId: this.selectedId });
+    if (now - this.lastPanelRender > PANEL_INTERVAL_MS) this.renderPanels();
+    requestAnimationFrame((t) => this.frame(t));
+  }
+
+  // ---------------------------------------------------------------------
+  // input
+  // ---------------------------------------------------------------------
+
+  handleClick(e) {
+    const t = e.target.closest('[data-select],[data-speed],[data-cmd],[data-act],[data-target-for],[data-log],[data-heir],[data-close]');
+    if (!t) return;
+    const d = t.dataset;
+    if (d.close !== undefined) return this.closeModal();
+    if (d.select) return this.select(d.select);
+    if (d.speed) return this.setSpeed(Number(d.speed));
+    if (d.log) {
+      this.logTab = d.log;
+      return this.renderPanels(true);
+    }
+    if (d.heir) {
+      this.closeModal();
+      possess(this.world, d.heir);
+      this.select(d.heir);
+      return this.setSpeed(1);
+    }
+    if (d.act) return this.chooseAction(d.act);
+    if (d.targetFor) {
+      this.closeModal();
+      return this.order(d.targetFor, d.target);
+    }
+    if (d.cmd) return this.command(d.cmd, d);
+  }
+
+  handleKey(e) {
+    if (e.target.matches('input, textarea')) return;
+    if (e.key === ' ') {
+      e.preventDefault();
+      this.setSpeed(this.speed === 0 ? this.resumeSpeed ?? 1 : 0);
+    } else if (['1', '2', '3'].includes(e.key)) this.setSpeed(Number(e.key));
+    else if (e.key === 'p' && this.selectedId) this.command('possess');
+    else if (e.key === 'Escape') {
+      if (this.modal) this.closeModal();
+      else this.command('release');
+    }
+  }
+
+  command(cmd, data = {}) {
+    const { world } = this;
+    const possessed = world.possessedCharacters()[0];
+    switch (cmd) {
+      case 'possess':
+        if (this.selectedId && possess(world, this.selectedId)) this.toast(`You are now ${fullName(world.getCharacter(this.selectedId))}.`);
+        break;
+      case 'release':
+        if (possessed) release(world, possessed.id);
+        break;
+      case 'stop':
+        if (possessed) stopCurrent(world, possessed.id);
+        break;
+      case 'unqueue':
+        if (possessed) removeFromQueue(world, possessed.id, Number(data.index));
+        break;
+      case 'autonomy':
+        world.settings.autonomyWhenIdle = !world.settings.autonomyWhenIdle;
+        break;
+      case 'donow':
+        this.doNow = !this.doNow;
+        break;
+      case 'togglecat':
+        if (this.collapsed.has(data.cat)) this.collapsed.delete(data.cat);
+        else this.collapsed.add(data.cat);
+        break;
+      case 'save':
+        this.callbacks.onSave(world);
+        this.toast('Game saved.');
+        break;
+      case 'load':
+        this.callbacks.onLoad();
+        return;
+      case 'menu':
+        this.callbacks.onMenu();
+        return;
+    }
+    this.renderPanels(true);
+  }
+
+  select(id) {
+    this.selectedId = id;
+    this.renderPanels(true);
+  }
+
+  setSpeed(speed) {
+    if (speed > 0) this.resumeSpeed = speed;
+    this.speed = speed;
+    this.renderPanels(true);
+  }
+
+  /** Clicked an action in the palette. Social actions need a target first. */
+  chooseAction(actionId) {
+    const action = this.world.era.actionsById[actionId];
+    if (action.target) this.openTargetPicker(action);
+    else this.order(actionId, null);
+  }
+
+  order(actionId, targetId) {
+    const hero = this.world.possessedCharacters()[0];
+    if (!hero) return;
+    const now = !hero.activity || this.doNow;
+    const result = enqueue(this.world, hero.id, actionId, targetId, { now });
+    if (!result.ok) this.toast(`Queued, but right now: ${result.reason}`, 'warn');
+    this.renderPanels(true);
+  }
+
+  // ---------------------------------------------------------------------
+  // modals & toasts
+  // ---------------------------------------------------------------------
+
+  openTargetPicker(action) {
+    const { world } = this;
+    const hero = world.possessedCharacters()[0];
+    const people = world
+      .livingCharacters()
+      .filter((c) => c.id !== hero.id)
+      .map((c) => ({ c, rel: getRelationship(hero, c.id), check: canPerform(world, hero, action, c) }))
+      .sort((a, b) => Number(b.check.ok) - Number(a.check.ok) || b.rel.friendship + b.rel.romance - (a.rel.friendship + a.rel.romance));
+
+    this.showModal(`
+      <h2>${esc(action.label)} with…</h2>
+      <div class="target-list">
+        ${people
+          .map(({ c, rel, check }) => {
+            const where = world.locations.get(c.activity?.phase === 'travel' ? c.activity.destination : c.locationId)?.name ?? '';
+            return `<button class="target ${check.ok ? '' : 'unavailable'}" data-target-for="${action.id}" data-target="${c.id}" ${check.ok ? '' : 'disabled'}>
+              <span class="swatch" style="background:${householdColor(c.householdId)}"></span>
+              <span class="t-name">${esc(fullName(c))}<small>${esc(relationshipLabel(hero, c))} · ${esc(where)}</small></span>
+              <span class="t-rel">❤️ ${Math.round(rel.romance)} · 🤝 ${Math.round(rel.friendship)}</span>
+              ${check.ok ? '' : `<span class="t-reason">${esc(check.reason)}</span>`}
+            </button>`;
+          })
+          .join('')}
+      </div>
+      <button class="secondary" data-close>Cancel</button>`);
+  }
+
+  onPossessedDeath({ characterId, heirs }) {
+    const { world } = this;
+    const dead = world.getCharacter(characterId);
+    const living = heirs.map((id) => world.getCharacter(id)).filter((c) => c?.alive);
+    const others = world.livingCharacters().filter((c) => !heirs.includes(c.id)).slice(0, 12);
+    const btn = (c) =>
+      `<button class="target" data-heir="${c.id}"><span class="swatch" style="background:${householdColor(c.householdId)}"></span>
+        <span class="t-name">${esc(fullName(c))}<small>${ageLabel(world, c)} · ${esc(relationshipLabel(dead, c))}</small></span></button>`;
+    this.showModal(`
+      <h2>🕯️ ${esc(fullName(dead))} has died</h2>
+      <p>${esc(dead.firstName)} passed away (${esc(dead.causeOfDeath)}) at ${ageLabel(world, dead)}. Who will you live as next?</p>
+      ${living.length ? `<h3>Family</h3><div class="target-list">${living.map(btn).join('')}</div>` : ''}
+      <h3>Someone else</h3><div class="target-list">${others.map(btn).join('')}</div>
+      <button class="secondary" data-close>Just watch for a while</button>`);
+  }
+
+  showModal(html) {
+    this.modal = true;
+    this.el.modal.innerHTML = `<div class="modal-backdrop" data-close></div><div class="modal">${html}</div>`;
+    this.el.modal.querySelector('.modal').addEventListener('click', (e) => {
+      if (!e.target.closest('[data-close],[data-heir],[data-target-for]')) e.stopPropagation();
+    });
+  }
+
+  closeModal() {
+    this.modal = null;
+    this.el.modal.innerHTML = '';
+  }
+
+  toast(text, kind = 'info') {
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`;
+    el.textContent = text;
+    this.el.toasts.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  }
+
+  // ---------------------------------------------------------------------
+  // rendering
+  // ---------------------------------------------------------------------
+
+  renderPanels(force = false) {
+    this.lastPanelRender = performance.now();
+    const { world } = this;
+    if (force) for (const el of Object.values(this.el)) if (el) el.__html = null;
+
+    this.el.time.textContent = world.clock.timeLabel();
+    this.el.date.textContent = world.clock.dateLabel();
+    this.root.querySelectorAll('[data-speed]').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === this.speed));
+    this.root.querySelectorAll('[data-log]').forEach((b) => b.classList.toggle('active', b.dataset.log === this.logTab));
+
+    const hero = world.possessedCharacters()[0];
+    setHTML(
+      this.el.banner,
+      hero
+        ? `<div class="banner">🎮 You are playing as <strong>${esc(fullName(hero))}</strong> — ${esc(hero.activity?.label ?? 'waiting for your orders')}
+           <button data-select="${hero.id}">Show</button><button data-cmd="release">Release (Esc)</button></div>`
+        : `<div class="banner idle">Click anyone on the map or in the list, then press <strong>Take control</strong> (or <kbd>P</kbd>) to live their life.</div>`,
+    );
+    setHTML(this.el.people, this.peopleHTML());
+    const inspector = this.inspectorSections();
+    setHTML(this.el.inspTop, inspector.top);
+    setHTML(this.el.inspSuggest, inspector.suggest);
+    setHTML(this.el.inspControls, inspector.controls);
+    setHTML(this.el.inspBottom, inspector.bottom);
+    setHTML(this.el.log, this.logHTML());
+  }
+
+  peopleHTML() {
+    const { world } = this;
+    return [...world.households.values()]
+      .map((h) => {
+        const members = h.memberIds
+          .map((id) => world.getCharacter(id))
+          .filter((c) => c?.alive && (!this.filter || fullName(c).toLowerCase().includes(this.filter)));
+        if (!members.length) return '';
+        return `<div class="household">
+          <div class="hh-head"><span class="swatch" style="background:${householdColor(h.id)}"></span>${esc(h.name)}
+            <span class="funds ${h.funds < 0 ? 'neg' : ''}">${esc(world.era.formatMoney(h.funds))}</span></div>
+          ${members
+            .map(
+              (c) => `<button class="person ${c.id === this.selectedId ? 'selected' : ''}" data-select="${c.id}">
+                <span class="p-name">${c.controller === 'player' ? '🎮 ' : ''}${esc(c.firstName)}</span>
+                <span class="p-meta">${ageLabel(world, c)} ${moodEmoji(moodScore(c))}</span>
+                <span class="p-activity">${esc(c.activity?.label ?? 'idle')}</span>
+              </button>`,
+            )
+            .join('')}
+        </div>`;
+      })
+      .join('');
+  }
+
+  inspectorSections() {
+    const { world } = this;
+    const c = world.getCharacter(this.selectedId);
+    const none = { top: '', suggest: '', controls: '', bottom: '' };
+    if (!c) {
+      return { ...none, top: `<div class="empty"><h2>${esc(world.era.settingName)}, ${formatYear(world.era.startYear)}</h2>
+        <p>${esc(world.era.blurb ?? '')}</p>
+        <p>Select a person to see their life. Take control of anyone, anytime: they keep their needs, relationships and history; you just make the choices.</p>
+        <ul class="keys"><li><kbd>Space</kbd> pause / resume</li><li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed</li><li><kbd>P</kbd> take control of selected</li><li><kbd>Esc</kbd> release control</li></ul></div>` };
+    }
+    if (!c.alive) {
+      return { ...none, top: `<h2>${esc(fullName(c))}</h2><p class="muted">Died on day ${c.diedOnDay + 1} (${esc(c.causeOfDeath)}).</p>`, bottom: this.relationshipsHTML(c) + this.memoriesHTML(c) };
+    }
+
+    const stage = stageOf(world, c);
+    const stageLabel = world.era.lifeStages.find((s) => s.id === stage)?.label ?? stage;
+    const household = world.householdOf(c);
+    const job = jobOf(world, c);
+    const partner = world.getCharacter(c.partnerId);
+    const mood = moodScore(c);
+    const isHero = c.controller === 'player';
+    const activity = c.activity;
+    const pct = activity ? Math.round(100 * (1 - activity.remaining / (activity.phase === 'travel' ? activity.travelTotal : activity.duration))) : 0;
+
+    const top = `
+      <div class="who">
+        <div>
+          <h2>${esc(fullName(c))}</h2>
+          <div class="muted">${ageLabel(world, c)}-year-old ${esc(stageLabel.toLowerCase())} · ${esc(household?.name ?? '')} household (${esc(world.era.formatMoney(household?.funds ?? 0))})</div>
+          <div class="muted">${job ? `${esc(job.title)} at ${esc(world.locations.get(job.locationId)?.name)}` : c.retired ? 'Retired' : stage === 'adult' ? 'Unemployed' : ''}
+            ${partner ? ` · ${c.married ? 'Married to' : 'Dating'} <a data-select="${partner.id}">${esc(partner.firstName)}</a>` : ''}
+            ${c.pregnancy ? ' · 🤰 Expecting' : ''}</div>
+        </div>
+        <div class="mood" title="${moodLabel(mood)}">${moodEmoji(mood)}<small>${moodLabel(mood)}</small></div>
+      </div>
+      <div class="chips">${c.traits.map((t) => `<span class="chip">${esc(world.era.traits[t]?.label ?? t)}</span>`).join('')}</div>
+      ${
+        isHero
+          ? `<button class="big release" data-cmd="release">Release to autopilot</button>`
+          : `<button class="big possess" data-cmd="possess">🎮 Take control of ${esc(c.firstName)}</button>`
+      }
+      <div class="now">
+        <div class="now-label">${activity ? `${activity.phase === 'travel' ? '🚶 Heading to' : 'Now'}: <strong>${esc(activity.label)}</strong>` : '<em>Idle</em>'}
+          ${activity && isHero ? '<button class="mini" data-cmd="stop">Stop</button>' : ''}</div>
+        ${activity ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ''}
+        <div class="muted">At ${esc(world.locations.get(activity?.phase === 'travel' ? activity.from : c.locationId)?.name ?? '?')}</div>
+      </div>
+      <h3>Needs</h3>
+      <div class="needs">${NEED_IDS.map((id) => `<div class="need"><span>${NEEDS[id].icon} ${NEEDS[id].label}</span><div class="bar"><div style="width:${Math.round(c.needs[id])}%;background:${needColor(c.needs[id])}"></div></div></div>`).join('')}</div>`;
+    const bottom = `
+      <h3>Skills</h3>
+      <div class="skills">${Object.entries(world.era.skills)
+        .map(([id, label]) => `<div class="skill"><span>${esc(label)}</span><span class="pips">${'●'.repeat(Math.floor(c.skills[id]))}${'○'.repeat(10 - Math.floor(c.skills[id]))}</span></div>`)
+        .join('')}</div>
+      ${this.relationshipsHTML(c)}
+      ${this.memoriesHTML(c)}`;
+    return { top, bottom, suggest: isHero ? this.suggestHTML(c) : '', controls: isHero ? this.controlsHTML(c) : '' };
+  }
+
+  suggestHTML(c) {
+    const suggestions = rankOptions(this.world, c, { limit: 3 });
+    const queue = c.queue.length
+      ? `<ol class="queue">${c.queue
+          .map((q, i) => {
+            const a = this.world.era.actionsById[q.actionId];
+            const t = this.world.getCharacter(q.targetId);
+            return `<li>${esc(a?.label)}${t ? ` → ${esc(t.firstName)}` : ''} <button class="mini" data-cmd="unqueue" data-index="${i}">✕</button></li>`;
+          })
+          .join('')}</ol>`
+      : '';
+    return `<h3>Your choices</h3>${queue}
+      ${
+        suggestions.length
+          ? `<div class="suggest">💡 ${esc(c.firstName)} would like to:
+            ${suggestions.map((s) => `<button class="chip-btn" data-target-for="${s.action.id}" data-target="${s.target?.id ?? ''}">${esc(s.action.label)}${s.target ? ` (${esc(s.target.firstName)})` : ''}</button>`).join('')}</div>`
+          : ''
+      }`;
+  }
+
+  controlsHTML(c) {
+    const { world } = this;
+    const stage = stageOf(world, c);
+    const groups = {};
+    for (const action of world.era.actions) {
+      if (action.selectable === false || !action.stages.includes(stage)) continue;
+      (groups[action.category] ??= []).push(action);
+    }
+
+    const actionButton = (action) => {
+      const check = action.target ? { ok: true } : canPerform(world, c, action, null);
+      const ctx = makeContext(world, c);
+      const cost = actionCost(action, ctx);
+      const dest = action.target ? null : world.locations.get(resolveDestination(world, c, action, null));
+      const meta = [
+        typeof action.duration === 'number' ? formatDuration(action.duration) : '',
+        cost ? world.era.formatMoney(cost) : '',
+        action.target ? 'pick someone' : dest && dest.id !== c.locationId ? `@ ${dest.name}` : '',
+      ].filter(Boolean);
+      return `<button class="act ${check.ok ? '' : 'unavailable'}" data-act="${action.id}" title="${esc(check.ok ? meta.join(' · ') : check.reason)}">
+        ${esc(action.label)}<small>${esc(check.ok ? meta.join(' · ') : check.reason)}</small></button>`;
+    };
+
+    return `
+      <div class="controls">
+        <button class="toggle ${this.doNow ? 'on' : ''}" data-cmd="donow">${this.doNow ? '☑' : '☐'} Do it now (interrupt current activity)</button>
+        <button class="toggle ${world.settings.autonomyWhenIdle ? 'on' : ''}" data-cmd="autonomy">${world.settings.autonomyWhenIdle ? '☑' : '☐'} Let ${esc(c.firstName)} act on their own when I give no orders</button>
+        ${Object.entries(CATEGORY_LABELS)
+          .filter(([cat]) => groups[cat])
+          .map(([cat, label]) => {
+            const open = !this.collapsed.has(cat);
+            return `<div class="group"><button class="group-head" data-cmd="togglecat" data-cat="${cat}">${open ? '▾' : '▸'} ${label}</button>
+              ${open ? `<div class="acts">${groups[cat].map(actionButton).join('')}</div>` : ''}</div>`;
+          })
+          .join('')}
+      </div>`;
+  }
+
+  relationshipsHTML(c) {
+    const { world } = this;
+    const rels = Object.entries(c.relationships)
+      .map(([id, rel]) => ({ other: world.getCharacter(id), rel }))
+      .filter((x) => x.other)
+      .sort((a, b) => b.rel.friendship + b.rel.romance - (a.rel.friendship + a.rel.romance))
+      .slice(0, 10);
+    if (!rels.length) return '';
+    return `<h3>Relationships</h3><div class="rels">${rels
+      .map(
+        ({ other, rel }) => `<a class="rel ${other.alive ? '' : 'dead'}" data-select="${other.id}">
+          <span>${esc(fullName(other))}${other.alive ? '' : ' †'}<small>${esc(relationshipLabel(c, other))}</small></span>
+          <span class="rel-bars"><span title="Friendship" class="${rel.friendship < 0 ? 'neg' : ''}">🤝 ${Math.round(rel.friendship)}</span>${rel.romance > 0 ? `<span title="Romance">❤️ ${Math.round(rel.romance)}</span>` : ''}</span>
+        </a>`,
+      )
+      .join('')}</div>`;
+  }
+
+  memoriesHTML(c) {
+    if (!c.memories.length) return '';
+    return `<h3>Life story</h3><ul class="memories">${c.memories.map((m) => `<li><small>${formatYear(m.year)}</small> ${esc(m.text)}</li>`).join('')}</ul>`;
+  }
+
+  logHTML() {
+    const { world } = this;
+    const selected = this.selectedId;
+    const entries = world.log.filter((e) => {
+      if (this.logTab === 'highlights') return e.importance === 'major' || (e.kind === 'control') || e.characters.some((id) => world.getCharacter(id)?.controller === 'player');
+      if (this.logTab === 'selected') return selected && e.characters.includes(selected);
+      return true;
+    });
+    if (!entries.length) return `<p class="muted">Nothing yet.</p>`;
+    return entries
+      .slice(-80)
+      .reverse()
+      .map((e) => `<div class="entry ${e.importance}"><span class="when">Day ${e.day + 1} ${e.time}</span> ${esc(e.text)}</div>`)
+      .join('');
+  }
+}
