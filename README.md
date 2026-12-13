@@ -2,12 +2,14 @@
 
 A life simulation across the ages. A whole town lives on its own: people eat, sleep, work, make friends, fall in love, have children, grow old and die. **At any moment you can take over any character**, live their life for a while, then hand them back to the AI and jump into someone else.
 
+The town is a **3D world**. Low-poly characters walk between buildings, wave their arms while they talk, and work and sleep through a day/night cycle with lit windows and moonlight. A 2D map is one click away, and the game falls back to it automatically if 3D can't load.
+
 It starts in the **modern day** and is built to work back through history. **Medieval England (1350)** is already playable. It reuses the same engine, to show that adding an era is mostly data.
 
 ## Run it
 
 ```bash
-npm start          # http://localhost:5173  (zero dependencies, Node 20+)
+npm start          # http://localhost:5173  (no npm dependencies, Node 20+; the browser loads Three.js from a CDN)
 npm test           # engine, era, lifecycle and possession tests
 npm run sim -- --era medieval --days 30 --seed oakhurst   # headless run, prints the story
 ```
@@ -20,6 +22,9 @@ npm run sim -- --era medieval --days 30 --seed oakhurst   # headless run, prints
 | **Take control** / <kbd>P</kbd> | Possess the selected character |
 | <kbd>Esc</kbd> | Release control back to the AI |
 | <kbd>Space</kbd>, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Pause / speed |
+| Drag · right-drag · scroll | Orbit · pan · zoom the 3D camera |
+| Double-click a person | Zoom the camera to them |
+| 🎥 Follow | Camera follows the character you control (on by default) |
 
 While you're in control, you choose actions from the palette. Social actions ask you to pick a person. Your character's own wishes are shown as 💡 suggestions (from the same AI that runs everyone else). Toggle **Do it now** to interrupt the current activity. Toggle **act on their own** to let the AI fill in when you haven't queued anything. If your character dies, you choose an heir, or anyone else, to carry on as.
 
@@ -40,6 +45,13 @@ src/
     defineEra.js         defaults + validation (catches broken era data at load time)
     modern/  medieval/
   ui/          Browser front-end (vanilla JS, no build step)
+    gameView.js          panels, controls, possession UI; hosts a world view
+    mapView.js           2D SVG world view (fallback)
+    three/               3D world view (Three.js)
+      kit.js             era visual styles, cached materials, primitives, text sprites
+      buildings.js       procedural building catalog (tower, church, mill...)
+      people.js          procedural low-poly characters + walk/work/talk/sleep poses
+      worldView3d.js     scene, day/night, roads, trees, camera, picking
   game.js      Composition root: createGame / loadGame / saveGame
 tools/         serve.js (static server), headless.js (CLI runner)
 tests/         node:test suites
@@ -51,12 +63,13 @@ Key design decisions:
 - **The world is plain data.** Characters, households and locations are plain objects, and behaviour lives in functions and systems. A save file is just `JSON.stringify(world)`. With the seeded RNG, the same seed always gives the same history, and save → load → continue matches an uninterrupted run (both are tested).
 - **Actions are data with optional hooks.** One engine runs every action from every era. An action declares where it happens, how long it takes, its needs/skill effects, who can do it, and optional `available` / `score` / `complete` hooks. Travel time, cost, need changes over time, cancellation and logging are handled for you.
 - **Traits work through tags.** An "Active" trait likes anything tagged `fitness`, so it works with a modern gym and medieval archery alike, without era-specific code.
+- **Renderers are swappable views.** `WorldView3D` and the 2D `MapView` share one small interface (`render(state)`, `focus(id)`, `dispose()`). Both only *read* the world, so the simulation, tests and headless runner never touch Three.js. The 3D scene is built entirely from code (no model files): a location names a `model` from the building catalog, and an era picks a visual `theme.style`.
 - **Systems are the extension point for rules.** An era can add its own (e.g. a disease model) through `era.systems` without touching the engine.
 
 ## Adding an era
 
 1. Create `src/eras/<id>/index.js` exporting `defineEra({...})`. Copy `medieval/index.js` as a template.
-2. Fill in content: `lifeStages`, `lifespan`, `names`, `locations` (with `tags` such as `food`, `outdoors`, `nightlife`), `jobs`, `skills`, `currency`, `economy`, `homes`, `fertility`, `events`.
+2. Fill in content. Give each location a `model` from `src/ui/three/buildings.js` (unknown names fall back to a generic building), and set `theme.style` (`modern`, `medieval`, or a new style in `three/kit.js`), plus `sky`, `grass` and the number of `trees`. Also fill in `lifeStages`, `lifespan`, `names`, `locations` (with `tags` such as `food`, `outdoors`, `nightlife`), `jobs`, `skills`, `currency`, `economy`, `homes`, `fertility`, `events`.
 3. Build `actions` mostly from `sim/actions/library.js` factories, relabelled for the period:
    ```js
    mealAction({ id: 'stew', label: 'Cook a stew over the fire', cost: 0.3, skill: 'cooking' }),

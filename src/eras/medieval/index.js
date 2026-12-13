@@ -30,7 +30,7 @@ export const medieval = defineEra({
   settingName: 'Oakhurst',
   startYear: 1350,
   blurb: 'Fields, feast days and the ever-present fear of pestilence in an English village.',
-  theme: { accent: '#e0b15b', ground: '#2b2618' },
+  theme: { accent: '#e0b15b', ground: '#2b2618', style: 'medieval', sky: '#a9c8e8', grass: '#7a9a48', trees: 110 },
 
   daysPerYear: 28,
   lifeStages: [
@@ -68,17 +68,17 @@ export const medieval = defineEra({
   },
 
   locations: [
-    { id: 'manor', name: 'Oakhurst Manor', icon: '🏰', x: 50, y: 8, tags: ['work'] },
-    { id: 'church', name: "St. Edmund's Church", icon: '⛪', x: 20, y: 14, tags: ['worship', 'learning', 'social', 'work'] },
-    { id: 'tavern', name: "The Boar's Head", icon: '🍺', x: 80, y: 18, tags: ['food', 'nightlife', 'social', 'work'] },
-    { id: 'smithy', name: 'The Smithy', icon: '⚒️', x: 36, y: 34, tags: ['work'] },
-    { id: 'market', name: 'Market Square', icon: '🧺', x: 58, y: 30, tags: ['shop', 'social', 'work'] },
-    { id: 'mill', name: 'Water Mill', icon: '🌀', x: 8, y: 38, tags: ['work'] },
-    { id: 'fields', name: 'Common Fields', icon: '🌾', x: 88, y: 44, tags: ['work', 'outdoors'] },
-    { id: 'forest', name: 'Hollow Wood', icon: '🌲', x: 70, y: 50, tags: ['forage', 'outdoors'] },
-    { id: 'river', name: 'Riverbank', icon: '🏞️', x: 6, y: 74, tags: ['bathing', 'outdoors'] },
+    { id: 'manor', name: 'Oakhurst Manor', icon: '🏰', model: 'castle', x: 50, y: 8, tags: ['work'] },
+    { id: 'church', name: "St. Edmund's Church", icon: '⛪', model: 'church', x: 20, y: 14, tags: ['worship', 'learning', 'social', 'work'] },
+    { id: 'tavern', name: "The Boar's Head", icon: '🍺', model: 'tavern', x: 80, y: 18, tags: ['food', 'nightlife', 'social', 'work'] },
+    { id: 'smithy', name: 'The Smithy', icon: '⚒️', model: 'smithy', x: 36, y: 34, tags: ['work'] },
+    { id: 'market', name: 'Market Square', icon: '🧺', model: 'stalls', x: 58, y: 30, tags: ['shop', 'social', 'work'] },
+    { id: 'mill', name: 'Water Mill', icon: '🌀', model: 'mill', x: 8, y: 38, tags: ['work'] },
+    { id: 'fields', name: 'Common Fields', icon: '🌾', model: 'fields', x: 88, y: 44, tags: ['work', 'outdoors'] },
+    { id: 'forest', name: 'Hollow Wood', icon: '🌲', model: 'forest', x: 70, y: 50, tags: ['forage', 'outdoors'] },
+    { id: 'river', name: 'Riverbank', icon: '🏞️', model: 'river', x: 6, y: 74, tags: ['bathing', 'outdoors'] },
   ],
-  homes: { icon: '🛖', labels: ['Cottage', 'Croft', 'Hut', 'Longhouse'], area: { x: [18, 94], y: [60, 93] } },
+  homes: { icon: '🛖', model: 'cottage', labels: ['Cottage', 'Croft', 'Hut', 'Longhouse'], area: { x: [18, 94], y: [60, 93] } },
   school: null,
 
   jobs: [

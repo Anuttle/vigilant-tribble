@@ -6,11 +6,19 @@ const SVG = 'http://www.w3.org/2000/svg';
 const GOLDEN_ANGLE = 2.399963;
 
 /**
- * SVG town map. Places are drawn once; each character is a persistent
- * element whose transform is updated (so CSS can animate movement).
+ * 2D SVG town map: the lightweight renderer, and the fallback when WebGL or
+ * the 3D library is unavailable. Same interface as WorldView3D:
+ *   new View(container, world, { onSelect }); view.render(state); view.dispose()
+ * Places are drawn once; each character is a persistent element whose
+ * transform is updated (so CSS can animate movement).
  */
 export class MapView {
-  constructor(svg, world) {
+  constructor(container, world) {
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Town map');
+    svg.classList.add('map-svg');
+    container.appendChild(svg);
     this.svg = svg;
     this.world = world;
     this.dots = new Map();
@@ -51,6 +59,12 @@ export class MapView {
     const radius = 2.6 + Math.sqrt(slot) * 1.5;
     return { x: loc.x + Math.cos(slot * GOLDEN_ANGLE) * radius, y: loc.y + Math.sin(slot * GOLDEN_ANGLE) * radius };
   }
+
+  dispose() {
+    this.svg.remove();
+  }
+
+  focus() {}
 
   render({ selectedId }) {
     const slots = new Map();

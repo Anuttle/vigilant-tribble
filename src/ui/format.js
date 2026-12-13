@@ -12,10 +12,15 @@ export function formatDuration(minutes) {
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-export function householdColor(householdId = '') {
+/** Hue (0-360) identifying a household; shared by the 2D map and 3D shirts. */
+export function householdHue(householdId = '') {
   let hash = 0;
   for (const ch of householdId) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return `hsl(${(hash * 47) % 360} 70% 62%)`;
+  return (hash * 47) % 360;
+}
+
+export function householdColor(householdId = '') {
+  return `hsl(${householdHue(householdId)} 70% 62%)`;
 }
 
 export function moodEmoji(score) {

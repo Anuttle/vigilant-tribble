@@ -4,8 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lifelines: a life sim across the ages</title>
-    <meta name="claude:search" content="Lifelines is a browser life simulation where a whole town lives on its own on a map: people eat, sleep, work, fall in love, raise children and grow old. You can take control of any character at any time, choose their actions, then hand them back to the AI. It is a Sims-like life sim with a modern-day town and a medieval English village." />
+    <meta name="claude:search" content="Lifelines is a browser life simulation where a whole town lives on its own on a map: people eat, sleep, work, fall in love, raise children and grow old. You can take control of any character at any time, choose their actions, then hand them back to the AI. It is a Sims-like 3D life sim with low-poly characters, a day and night cycle, a modern-day town and a medieval English village." />
     <link rel="stylesheet" href="src/ui/styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="app"></div>

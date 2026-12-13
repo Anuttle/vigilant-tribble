@@ -5,6 +5,15 @@ import { esc } from './format.js';
 import { formatYear } from '../core/clock.js';
 
 const SAVE_KEY = 'lifelines.save.v1';
+
+// The 3D renderer (and Three.js) load in the background while the menu shows.
+// If they can't load (offline, blocked CDN) the game uses the 2D map instead.
+const view3dReady = import('./three/worldView3d.js')
+  .then((m) => m.WorldView3D)
+  .catch((err) => {
+    console.warn('3D renderer unavailable, using 2D map:', err);
+    return null;
+  });
 const app = document.getElementById('app');
 let view = null;
 
@@ -16,9 +25,11 @@ function storage() {
   }
 }
 
-function startGame(game) {
+async function startGame(game) {
+  const View3D = await view3dReady;
   view?.destroy();
   view = new GameView(app, game, {
+    create3D: View3D && hasWebGL() ? (host, world, opts) => new View3D(host, world, opts) : null,
     onSave: (world) => {
       try {
         storage()?.setItem(SAVE_KEY, saveGame(world));
@@ -35,6 +46,14 @@ function startGame(game) {
     onMenu: showMenu,
   });
   view.mount();
+}
+
+function hasWebGL() {
+  try {
+    return Boolean(document.createElement('canvas').getContext('webgl2'));
+  } catch {
+    return false;
+  }
 }
 
 function showMenu() {

@@ -12,7 +12,7 @@ export const modern = defineEra({
   settingName: 'Maple Hollow',
   startYear: 2026,
   blurb: 'Smartphones, side hustles and Saturday brunch in a small American town.',
-  theme: { accent: '#4fc3f7', ground: '#1d2b22' },
+  theme: { accent: '#4fc3f7', ground: '#1d2b22', style: 'modern', sky: '#8ec5ff', grass: '#6aa352', trees: 45 },
 
   daysPerYear: 28,
   lifeStages: [
@@ -42,18 +42,18 @@ export const modern = defineEra({
   names,
 
   locations: [
-    { id: 'techhub', name: 'Northside Tech Campus', icon: '💻', x: 14, y: 12, tags: ['work'] },
-    { id: 'cityhall', name: 'City Hall', icon: '🏛️', x: 36, y: 10, tags: ['work'] },
-    { id: 'hospital', name: 'Mercy General Hospital', icon: '🏥', x: 60, y: 12, tags: ['work'] },
-    { id: 'school', name: 'Lincoln School', icon: '🏫', x: 86, y: 14, tags: ['school', 'work'] },
-    { id: 'cafe', name: 'Bean There Café', icon: '☕', x: 26, y: 32, tags: ['food', 'social', 'work'] },
-    { id: 'gym', name: 'IronWorks Gym', icon: '🏋️', x: 46, y: 30, tags: ['fitness', 'work'] },
-    { id: 'park', name: 'Riverside Park', icon: '🌳', x: 68, y: 34, tags: ['outdoors', 'social'] },
-    { id: 'market', name: 'FreshMart', icon: '🛒', x: 88, y: 38, tags: ['shop', 'work'] },
-    { id: 'bar', name: 'The Copper Fox', icon: '🍸', x: 8, y: 40, tags: ['nightlife', 'food', 'social', 'work'] },
-    { id: 'library', name: 'Public Library', icon: '📚', x: 52, y: 46, tags: ['learning', 'work'] },
+    { id: 'techhub', name: 'Northside Tech Campus', icon: '💻', model: 'tower', x: 14, y: 12, tags: ['work'] },
+    { id: 'cityhall', name: 'City Hall', icon: '🏛️', model: 'civic', x: 36, y: 10, tags: ['work'] },
+    { id: 'hospital', name: 'Mercy General Hospital', icon: '🏥', model: 'hospital', x: 60, y: 12, tags: ['work'] },
+    { id: 'school', name: 'Lincoln School', icon: '🏫', model: 'school', x: 86, y: 14, tags: ['school', 'work'] },
+    { id: 'cafe', name: 'Bean There Café', icon: '☕', model: 'cafe', x: 26, y: 32, tags: ['food', 'social', 'work'] },
+    { id: 'gym', name: 'IronWorks Gym', icon: '🏋️', model: 'gym', x: 46, y: 30, tags: ['fitness', 'work'] },
+    { id: 'park', name: 'Riverside Park', icon: '🌳', model: 'park', x: 68, y: 34, tags: ['outdoors', 'social'] },
+    { id: 'market', name: 'FreshMart', icon: '🛒', model: 'store', x: 88, y: 38, tags: ['shop', 'work'] },
+    { id: 'bar', name: 'The Copper Fox', icon: '🍸', model: 'bar', x: 8, y: 40, tags: ['nightlife', 'food', 'social', 'work'] },
+    { id: 'library', name: 'Public Library', icon: '📚', model: 'library', x: 52, y: 46, tags: ['learning', 'work'] },
   ],
-  homes: { icon: '🏠', labels: ['House', 'Apartment', 'Townhouse', 'Bungalow'], area: { x: [6, 94], y: [58, 93] } },
+  homes: { icon: '🏠', model: 'house', labels: ['House', 'Apartment', 'Townhouse', 'Bungalow'], area: { x: [6, 94], y: [58, 93] } },
   school: { locationId: 'school', hours: [8, 15], days: WEEKDAYS, skill: 'logic' },
 
   jobs: [

@@ -19,17 +19,19 @@ const PANEL_INTERVAL_MS = 200;
  * same public sim APIs (possess / enqueue / release) that tests use.
  */
 export class GameView {
-  constructor(root, game, { onSave, onLoad, onMenu }) {
+  constructor(root, game, { onSave, onLoad, onMenu, create3D = null }) {
     this.root = root;
     this.world = game.world;
     this.sim = game.sim;
-    this.callbacks = { onSave, onLoad, onMenu };
+    this.callbacks = { onSave, onLoad, onMenu, create3D };
     this.speed = 1;
     this.selectedId = this.world.possessedCharacters()[0]?.id ?? null;
     this.logTab = 'highlights';
     this.filter = '';
     this.modal = null;
     this.doNow = false;
+    this.viewMode = this.callbacks.create3D ? '3d' : '2d';
+    this.follow = true;
     this.collapsed = new Set(['work']);
     this.accumulator = 0;
     this.lastPanelRender = 0;
@@ -65,7 +67,10 @@ export class GameView {
           <div id="people"></div>
         </aside>
         <section class="center">
-          <div class="map-wrap panel"><svg id="map" role="img" aria-label="Town map"></svg></div>
+          <div class="map-wrap panel">
+            <div id="worldHost" class="world-host"></div>
+            <div class="view-tools" id="viewTools"></div>
+          </div>
           <div class="panel log-panel">
             <div class="tabs">
               <button data-log="highlights">Highlights</button>
@@ -82,12 +87,20 @@ export class GameView {
       <div id="modal"></div>
       <div id="toasts"></div>`;
 
-    this.mapView = new MapView(this.root.querySelector('#map'), this.world);
-    this.el = Object.fromEntries(['time', 'date', 'banner', 'people', 'inspTop', 'inspSuggest', 'inspControls', 'inspBottom', 'log', 'modal', 'toasts'].map((id) => [id, this.root.querySelector(`#${id}`)]));
+    this.el = Object.fromEntries(['time', 'date', 'banner', 'viewTools', 'people', 'inspTop', 'inspSuggest', 'inspControls', 'inspBottom', 'log', 'modal', 'toasts'].map((id) => [id, this.root.querySelector(`#${id}`)]));
+
+    this.createWorldView();
 
     this.onClick = (e) => this.handleClick(e);
     this.onKey = (e) => this.handleKey(e);
     this.root.addEventListener('click', this.onClick);
+    // Lists re-render several times a second; selecting on pointerdown means a
+    // click can't be lost when the row is replaced between press and release.
+    this.onPointerDown = (e) => {
+      const row = e.target.closest('.person[data-select], .rel[data-select]');
+      if (row && e.button === 0) this.select(row.dataset.select);
+    };
+    this.root.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('keydown', this.onKey);
     this.root.querySelector('#search').addEventListener('input', (e) => {
       this.filter = e.target.value.toLowerCase();
@@ -106,9 +119,30 @@ export class GameView {
     this.renderPanels(true);
   }
 
+  /** Build the 3D view (or the 2D map as a fallback). Both share one interface. */
+  createWorldView() {
+    this.worldView?.dispose();
+    const host = this.root.querySelector('#worldHost');
+    const onSelect = (id) => this.select(id);
+    this.worldView = null;
+    if (this.viewMode === '3d' && this.callbacks.create3D) {
+      try {
+        this.worldView = this.callbacks.create3D(host, this.world, { onSelect });
+      } catch (err) {
+        console.warn('3D view failed, using 2D map:', err);
+        this.viewMode = '2d';
+        this.callbacks.create3D = null;
+        this.toast('3D is not available here, showing the 2D map.', 'warn');
+      }
+    }
+    this.worldView ??= new MapView(host, this.world, { onSelect });
+  }
+
   destroy() {
+    this.worldView?.dispose();
     this.running = false;
     this.root.removeEventListener('click', this.onClick);
+    this.root.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('keydown', this.onKey);
     this.unsubscribers.forEach((off) => off());
   }
@@ -124,7 +158,12 @@ export class GameView {
         this.accumulator -= 1;
       }
     }
-    this.mapView.render({ selectedId: this.selectedId });
+    const hero = this.world.possessedCharacters()[0];
+    this.worldView.render({
+      selectedId: this.selectedId,
+      followId: this.follow && hero ? hero.id : null,
+      tickFraction: this.modal || this.speed === 0 ? 0 : this.accumulator,
+    });
     if (now - this.lastPanelRender > PANEL_INTERVAL_MS) this.renderPanels();
     requestAnimationFrame((t) => this.frame(t));
   }
@@ -147,6 +186,8 @@ export class GameView {
     if (d.heir) {
       this.closeModal();
       possess(this.world, d.heir);
+      this.follow = true;
+      this.worldView.focus(d.heir);
       this.select(d.heir);
       return this.setSpeed(1);
     }
@@ -176,7 +217,21 @@ export class GameView {
     const possessed = world.possessedCharacters()[0];
     switch (cmd) {
       case 'possess':
-        if (this.selectedId && possess(world, this.selectedId)) this.toast(`You are now ${fullName(world.getCharacter(this.selectedId))}.`);
+        if (this.selectedId && possess(world, this.selectedId)) {
+          this.follow = true;
+          this.worldView.focus(this.selectedId);
+          this.toast(`You are now ${fullName(world.getCharacter(this.selectedId))}.`);
+        }
+        break;
+      case 'view':
+        this.viewMode = data.mode;
+        this.createWorldView();
+        break;
+      case 'follow':
+        this.follow = !this.follow;
+        break;
+      case 'focus':
+        if (this.selectedId) this.worldView.focus(this.selectedId);
         break;
       case 'release':
         if (possessed) release(world, possessed.id);
@@ -328,6 +383,7 @@ export class GameView {
            <button data-select="${hero.id}">Show</button><button data-cmd="release">Release (Esc)</button></div>`
         : `<div class="banner idle">Click anyone on the map or in the list, then press <strong>Take control</strong> (or <kbd>P</kbd>) to live their life.</div>`,
     );
+    setHTML(this.el.viewTools, this.viewToolsHTML(hero));
     setHTML(this.el.people, this.peopleHTML());
     const inspector = this.inspectorSections();
     setHTML(this.el.inspTop, inspector.top);
@@ -335,6 +391,19 @@ export class GameView {
     setHTML(this.el.inspControls, inspector.controls);
     setHTML(this.el.inspBottom, inspector.bottom);
     setHTML(this.el.log, this.logHTML());
+  }
+
+  viewToolsHTML(hero) {
+    const modes = this.callbacks.create3D
+      ? `<button data-cmd="view" data-mode="3d" class="${this.viewMode === '3d' ? 'active' : ''}">3D</button><button data-cmd="view" data-mode="2d" class="${this.viewMode === '2d' ? 'active' : ''}">2D</button>`
+      : '';
+    const camera =
+      this.viewMode === '3d'
+        ? `${hero ? `<button data-cmd="follow" class="${this.follow ? 'active' : ''}">🎥 Follow ${esc(hero.firstName)}</button>` : ''}
+           ${this.selectedId ? '<button data-cmd="focus">🔍 Focus selected</button>' : ''}
+           <span class="hint">Drag to orbit · right-drag to pan · scroll to zoom · double-click a person to zoom to them</span>`
+        : '';
+    return modes + camera;
   }
 
   peopleHTML() {
