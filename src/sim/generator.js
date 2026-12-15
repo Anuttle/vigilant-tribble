@@ -63,6 +63,7 @@ function createHome(world, household) {
     id: `home-${household.id}`,
     name: `${household.name} ${rng.pick(labels)}`,
     type: 'home',
+    building: era.homes.building,
     icon: era.homes.icon,
     tags: ['home'],
     householdId: household.id,

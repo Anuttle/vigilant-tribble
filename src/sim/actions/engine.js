@@ -2,6 +2,7 @@ import { applyNeedDeltas } from '../needs.js';
 import { adjustSkill, fullName } from '../character.js';
 import { stageOf } from '../lifeStages.js';
 import { resolveDestination, travelMinutes, roundUpToTick, effectiveLocation } from '../locations.js';
+import { assignSpot } from '../interiors.js';
 
 /**
  * The action engine runs *any* action definition, from any era. Actions are
@@ -107,10 +108,17 @@ export function startActivity(world, actor, action, target = null, opts = {}) {
     duration,
     remaining: travel > 0 ? travel : duration,
     progress: {},
+    spot: null,
   };
-  if (travel === 0) action.onStart?.(ctx);
+  if (travel === 0) beginPerforming(world, actor, action, target, ctx);
   world.bus.emit('activityStarted', { characterId: actor.id, actionId: action.id });
   return { ok: true };
+}
+
+/** Arrived (or already there): claim a spot inside, then run onStart. */
+function beginPerforming(world, actor, action, target, ctx) {
+  actor.activity.spot = assignSpot(world, actor, action, target);
+  action.onStart?.(ctx);
 }
 
 export function cancelActivity(world, actor, reason) {
@@ -146,7 +154,7 @@ export function progressActivity(world, actor, minutes) {
     }
     activity.phase = 'perform';
     activity.remaining = activity.duration;
-    action.onStart?.(makeContext(world, actor, target));
+    beginPerforming(world, actor, action, target, makeContext(world, actor, target));
     return;
   }
 

@@ -60,36 +60,73 @@ export function buildPerson(k, look) {
 }
 
 /**
- * Pose a person for this frame.
- * @param {'walk'|'idle'|'lie'|'work'|'talk'} pose
+ * Pose a person for this frame. The root sits where the person is anchored:
+ * the floor for standing poses, the seat for 'sit', the mattress for 'lie'.
+ * @param {'walk'|'idle'|'stand'|'lie'|'work'|'talk'|'sit'|'run'|'lift'|'stretch'|'dance'|'bathe'|'play'} pose
  */
 export function animatePerson(person, pose, t, phase = 0) {
   const { body, legL, legR, armL, armR, head } = person.userData.parts;
   const s = t * 9 + phase;
-  let leg = 0;
-  let arm = 0;
-  let bob = 0;
-  if (pose === 'walk') {
-    leg = Math.sin(s) * 0.6;
-    arm = -Math.sin(s) * 0.5;
-    bob = Math.abs(Math.sin(s)) * 0.05;
-  } else if (pose === 'work') {
-    armR.rotation.x = -0.9 + Math.sin(s * 0.7) * 0.5;
-  } else if (pose === 'talk') {
-    armR.rotation.x = -0.4 + Math.sin(s * 0.5) * 0.3;
-    head.rotation.y = Math.sin(s * 0.2) * 0.15;
+  // Reset to standing.
+  body.position.set(0, 0, 0);
+  body.rotation.set(0, 0, 0);
+  head.rotation.set(0, 0, 0);
+  legL.rotation.x = legR.rotation.x = 0;
+  armL.rotation.set(0, 0, 0);
+  armR.rotation.set(0, 0, 0);
+
+  const seated = pose === 'sit' || pose === 'bathe' || pose === 'play';
+  switch (pose) {
+    case 'walk':
+    case 'run': {
+      const k = pose === 'run' ? 1.6 : 1;
+      const w = pose === 'run' ? s * 1.5 : s;
+      legL.rotation.x = Math.sin(w) * 0.6 * k;
+      legR.rotation.x = -Math.sin(w) * 0.6 * k;
+      armL.rotation.x = -Math.sin(w) * 0.5 * k;
+      armR.rotation.x = Math.sin(w) * 0.5 * k;
+      body.position.y = Math.abs(Math.sin(w)) * 0.05 * k;
+      break;
+    }
+    case 'work':
+      armR.rotation.x = -0.9 + Math.sin(s * 0.7) * 0.5;
+      armL.rotation.x = -0.5;
+      break;
+    case 'talk':
+      armR.rotation.x = -0.4 + Math.sin(s * 0.5) * 0.3;
+      head.rotation.y = Math.sin(s * 0.2) * 0.15;
+      break;
+    case 'stretch':
+      armL.rotation.x = armR.rotation.x = -Math.PI + Math.sin(s * 0.3) * 0.25;
+      body.rotation.z = Math.sin(s * 0.3) * 0.15;
+      break;
+    case 'dance':
+      body.position.y = Math.abs(Math.sin(s * 0.8)) * 0.12;
+      body.rotation.y = Math.sin(s * 0.4) * 0.4;
+      armL.rotation.x = -1.6 + Math.sin(s * 0.8) * 0.6;
+      armR.rotation.x = -1.6 - Math.sin(s * 0.8) * 0.6;
+      legL.rotation.x = Math.sin(s * 0.8) * 0.2;
+      break;
+    case 'lie':
+    case 'lift':
+      body.rotation.x = -Math.PI / 2;
+      body.position.y = 0.17;
+      body.position.z = 0.8;
+      if (pose === 'lift') armL.rotation.x = armR.rotation.x = -Math.PI / 2 + Math.sin(s * 0.5) * 0.35;
+      break;
+    case 'idle':
+    case 'stand':
+    default:
+      body.position.y = Math.sin(t * 2 + phase) * 0.015;
   }
-  legL.rotation.x = leg;
-  legR.rotation.x = -leg;
-  armL.rotation.x = arm;
-  if (pose !== 'work' && pose !== 'talk') armR.rotation.x = -arm;
-  body.position.y = bob + (pose === 'idle' ? Math.sin(t * 2 + phase) * 0.015 : 0);
-  if (pose === 'lie') {
-    body.rotation.x = -Math.PI / 2;
-    body.position.y = 0.2;
-    body.position.z = 0.8;
-  } else {
-    body.rotation.x = 0;
-    body.position.z = 0;
+  if (seated) {
+    legL.rotation.x = legR.rotation.x = -Math.PI / 2;
+    body.position.y = pose === 'bathe' ? -1.15 : -0.82;
+    armL.rotation.x = armR.rotation.x = -0.45;
+    if (pose === 'play') {
+      armL.rotation.x = -1.2 + Math.sin(s * 0.6) * 0.5;
+      armR.rotation.x = -1.2 - Math.sin(s * 0.6) * 0.5;
+    }
+    head.rotation.y = Math.sin(t * 0.7 + phase) * 0.1;
   }
 }

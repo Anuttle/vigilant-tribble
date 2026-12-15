@@ -1,6 +1,7 @@
 import { CORE_ACTIONS } from '../sim/actions/library.js';
 import { BASE_TRAITS } from '../sim/traits.js';
 import { STAGE_ORDER } from '../sim/lifeStages.js';
+import { buildCatalog, DEFAULT_CATALOG } from '../sim/buildings/index.js';
 
 /**
  * An era is a data bundle plugged into the shared engine: places, jobs,
@@ -52,6 +53,8 @@ export function defineEra(spec) {
   era.jobsById = Object.fromEntries(era.jobs.map((j) => [j.id, j]));
   era.locationsById = Object.fromEntries(era.locations.map((l) => [l.id, l]));
   era.formatMoney = makeMoneyFormatter(era.currency);
+  // Building types (floor plans + furniture) are shared; eras may add more.
+  era.buildings = spec.buildingTypes || spec.furniture ? buildCatalog(spec.buildingTypes, spec.furniture) : DEFAULT_CATALOG;
 
   validateEra(era);
   return era;
@@ -84,6 +87,22 @@ export function validateEra(era) {
     if (job.skill && !(job.skill in era.skills)) problems.push(`job "${job.id}" uses unknown skill "${job.skill}"`);
   }
   if (era.school && !era.locationsById[era.school.locationId]) problems.push('school location not found');
+
+  // Buildings: every place is a known type, and every job's station exists there.
+  const types = era.buildings?.types ?? {};
+  if (era.homes && !types[era.homes.building]) problems.push(`homes use unknown building type "${era.homes.building}"`);
+  for (const loc of era.locations ?? []) {
+    if (!types[loc.building]) problems.push(`location "${loc.id}" has unknown building type "${loc.building}"`);
+  }
+  for (const job of era.jobs ?? []) {
+    const type = types[era.locationsById[job.locationId]?.building];
+    if (!type) continue;
+    const staffed = type.rooms.flatMap((r) => r.furniture).filter((p) => p.def.staff);
+    if (!staffed.length) problems.push(`job "${job.id}": building "${type.id}" has no work stations`);
+    if (job.station && !staffed.some((p) => p.kind === job.station)) {
+      problems.push(`job "${job.id}": station "${job.station}" is not in building "${type.id}"`);
+    }
+  }
 
   // Every location tag an action relies on must exist somewhere.
   const special = new Set(['here', 'home', 'work', 'school', 'target']);

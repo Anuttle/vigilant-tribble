@@ -1,35 +1,31 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Kit, styleFor, textSprite, hash } from './kit.js';
+import { Kit, styleFor, textSprite, hash, pickBy } from './kit.js';
 import { BUILDINGS, buildTree } from './buildings.js';
-import { buildPerson, animatePerson, appearanceOf, STAGE_SCALE } from './people.js';
+import { STAGE_SCALE } from './people.js';
+import { PeopleLayer, iconFor } from './personView.js';
+import { InteriorModel } from './interior.js';
 import { Random } from '../../core/random.js';
 import { stageOf } from '../../sim/lifeStages.js';
-import { fullName } from '../../sim/character.js';
-import { householdHue } from '../format.js';
+import { buildingTypeOf, isIndoors, occupantsOf } from '../../sim/interiors.js';
 
 const MAP_CENTER = 50;
 const SLOTS_PER_RING = 9;
-
-/** Emoji bubble shown above a character, chosen from the action's tags. */
-const ICONS = [
-  ['romance', '❤️'], ['hygiene', '🛁'], ['food', '🍽️'], ['faith', '🙏'], ['fitness', '💪'],
-  ['art', '🎨'], ['screens', '📱'], ['learning', '📖'], ['conflict', '💢'], ['social', '💬'],
-  ['work', '💼'], ['rest', '💤'], ['leisure', '🎈'],
-];
 
 /**
  * 3D renderer for any World. It only *reads* simulation state, exactly like
  * the 2D MapView, so the two are interchangeable (see GameView).
  */
 export class WorldView3D {
-  constructor(container, world, { onSelect } = {}) {
+  constructor(container, world, { onSelect, onModeChange } = {}) {
     this.world = world;
     this.onSelect = onSelect;
+    this.onModeChange = onModeChange;
+    this.interior = null;
+    this.daylight = 1;
     this.container = container;
     this.style = styleFor(world.era);
     this.kit = new Kit(this.style);
-    this.people = new Map();
     this.places = new Map();
     this.animated = [];
     this.iconTextures = new Map();
@@ -68,14 +64,8 @@ export class WorldView3D {
     this.buildPlaces();
     this.buildPaths();
     this.scatterTrees();
-    this.peopleLayer = new THREE.Group();
-    this.scene.add(this.peopleLayer);
-
-    this.ringMats = {
-      selected: new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }),
-      possessed: new THREE.MeshBasicMaterial({ color: world.era.theme?.accent ?? '#4fc3f7', transparent: true, opacity: 0.9, depthWrite: false }),
-    };
-    this.hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+    this.accent = world.era.theme?.accent ?? '#4fc3f7';
+    this.townPeople = new PeopleLayer(this.scene, this.kit, this.style, { accent: this.accent, iconTextures: this.iconTextures });
 
     this.bindPointer();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -114,9 +104,10 @@ export class WorldView3D {
 
   buildPlaces() {
     let homeIndex = 0;
+    this.buildingGroups = [];
     for (const loc of this.world.locations.values()) {
       const isHome = loc.type === 'home';
-      const modelName = isHome ? this.world.era.homes.model : loc.model;
+      const modelName = loc.model ?? buildingTypeOf(this.world, loc).model;
       const builder = BUILDINGS[modelName] ?? BUILDINGS.generic;
       const g = new THREE.Group();
       const pos = this.toScene(loc.x, loc.y);
@@ -130,16 +121,17 @@ export class WorldView3D {
         tree: (parent, kind, x, z, s) => buildTree(this.kit, parent, kind, x, z, s),
       };
       const result = builder(this.kit, g, ctx);
+      g.userData.locationId = loc.id;
+      this.buildingGroups.push(g);
       const radius = typeof result === 'number' ? result : result.radius;
       if (result?.animate) this.animated.push(result.animate);
       this.scene.add(g);
 
       // Labels keep a constant on-screen size, so they read at any zoom.
-      const label = textSprite(loc.name, { size: 40, height: isHome ? 0.017 : 0.026, screen: true });
-      label.position.set(pos.x, isHome ? 6 : 12, pos.z);
-      label.material.opacity = isHome ? 0.75 : 0.95;
-      this.scene.add(label);
-      this.places.set(loc.id, { pos, radius, rotation: g.rotation.y });
+      this.places.set(loc.id, { loc, pos, radius, rotation: g.rotation.y, count: 0 });
+      const place = this.places.get(loc.id);
+      place.label = this.placeLabel(loc, 0);
+      this.scene.add(place.label);
     }
   }
 
@@ -192,40 +184,7 @@ export class WorldView3D {
     }
   }
 
-  // ------------------------------------------------------------------ people
-
-  personView(c) {
-    let view = this.people.get(c.id);
-    if (view) return view;
-    const shirt = `#${new THREE.Color().setHSL(householdHue(c.householdId) / 360, 0.6, 0.5).getHexString()}`;
-    const look = appearanceOf(c, this.style, shirt);
-    const group = buildPerson(this.kit, look);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 28), this.ringMats.selected);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.05;
-    ring.visible = false;
-    group.add(ring);
-    const hit = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 2, 8), this.hitMat);
-    hit.position.y = 1;
-    hit.userData.characterId = c.id;
-    group.add(hit);
-    const icon = new THREE.Sprite(new THREE.SpriteMaterial({ depthWrite: false, transparent: true }));
-    icon.visible = false;
-    this.scene.add(icon);
-    this.peopleLayer.add(group);
-    view = { group, ring, hit, icon, label: null, labelText: '', iconKey: '', pos: null, heading: 0, phase: (hash(c.id) % 100) / 10, look };
-    this.people.set(c.id, view);
-    return view;
-  }
-
-  removePerson(id) {
-    const v = this.people.get(id);
-    if (!v) return;
-    this.peopleLayer.remove(v.group);
-    this.scene.remove(v.icon);
-    if (v.label) this.scene.remove(v.label);
-    this.people.delete(id);
-  }
+  // ------------------------------------------------------------------ town people
 
   /** Point outside a place where its `slot`-th visitor stands. */
   standPoint(locationId, slot) {
@@ -236,20 +195,6 @@ export class WorldView3D {
     const r = place.radius + 1 + ring * 1.1;
     const a = Math.PI / 2 + place.rotation * -1 + (i - (SLOTS_PER_RING - 1) / 2) * (1.15 / (1 + ring * 0.3));
     return place.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
-  }
-
-  iconFor(action) {
-    if (!action) return null;
-    for (const [tag, emoji] of ICONS) if (action.tags.includes(tag)) return emoji;
-    return null;
-  }
-
-  iconTexture(emoji) {
-    if (!this.iconTextures.has(emoji)) {
-      const sprite = textSprite(emoji, { size: 64, background: 'rgba(255,255,255,0.85)', padding: 10 });
-      this.iconTextures.set(emoji, sprite.material.map);
-    }
-    return this.iconTextures.get(emoji);
   }
 
   // ------------------------------------------------------------------ frame
@@ -263,30 +208,47 @@ export class WorldView3D {
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     const { world } = this;
+    const frame = { t, dt, selectedId, tickFraction };
 
     this.updateDaylight(world.clock.hour + (tickFraction * world.tickMinutes) / 60);
     for (const animate of this.animated) animate(t);
+    this.followInside(followId);
 
-    // Who stands where: group present characters per place, stable order.
+    if (this.interior) this.renderInterior(frame);
+    else this.renderTown(frame);
+
+    this.updateCamera(followId, dt);
+    this.controls.update();
+    this.renderer.render(this.interior?.scene ?? this.scene, this.camera);
+  }
+
+  renderTown({ t, dt, selectedId, tickFraction }) {
+    const { world } = this;
+    // Who stands where outdoors: group present characters per place, stable order.
     const atPlace = new Map();
     const living = world.livingCharacters();
+    const inside = new Map();
     for (const c of living) {
       if (c.activity?.phase === 'travel') continue;
+      if (isIndoors(world, c)) {
+        inside.set(c.locationId, (inside.get(c.locationId) ?? 0) + 1);
+        continue;
+      }
       if (!atPlace.has(c.locationId)) atPlace.set(c.locationId, []);
       atPlace.get(c.locationId).push(c);
     }
+    this.updateOccupancy(inside);
 
     const seen = new Set();
     for (const c of living) {
       seen.add(c.id);
-      const view = this.personView(c);
       const activity = c.activity;
       const action = activity ? world.era.actionsById[activity.actionId] : null;
-      const stage = stageOf(world, c);
-      const scale = STAGE_SCALE[stage] ?? 1;
+      const scale = STAGE_SCALE[stageOf(world, c)] ?? 1;
       let target;
       let pose = 'idle';
       let hidden = false;
+      let faceTowards = null;
 
       if (activity?.phase === 'travel') {
         const from = this.standPoint(activity.from, 0);
@@ -294,73 +256,186 @@ export class WorldView3D {
         const done = 1 - (activity.remaining - tickFraction * world.tickMinutes) / activity.travelTotal;
         target = from.lerp(to, Math.max(0, Math.min(1, done)));
         pose = 'walk';
+      } else if (isIndoors(world, c)) {
+        // Indoors: hidden in town; parked at the door so leaving looks right.
+        target = this.standPoint(c.locationId, 0);
+        hidden = true;
       } else {
         const slot = atPlace.get(c.locationId).indexOf(c);
         target = this.standPoint(c.locationId, slot);
-        const home = world.locations.get(c.locationId)?.type === 'home';
-        if (action?.category === 'rest' && action.id !== 'wait') {
-          if (home) hidden = true;
-          else pose = 'lie';
-        } else if (action?.category === 'work' && activity) pose = 'work';
+        if (action?.category === 'rest' && action.id !== 'wait') pose = 'lie';
+        else if (action?.category === 'work' && activity) pose = 'work';
+        else if (action?.target) pose = 'talk';
+        const other = action?.target && activity?.phase === 'perform' ? this.townPeople.positionOf(activity.targetId) : null;
+        const place = this.places.get(c.locationId);
+        faceTowards = other ?? (place ? view2(place.pos, target) : null);
+      }
+      const hero = c.controller === 'player';
+      this.townPeople.update(c, {
+        target, pose, hidden, scale, faceTowards, t, dt,
+        selected: c.id === selectedId, hero,
+        emoji: activity?.phase === 'perform' ? iconFor(action) : null,
+      });
+    }
+    this.townPeople.prune(seen);
+  }
+
+  /** Show "· 3 inside" on building labels when the count changes. */
+  updateOccupancy(inside) {
+    for (const [id, place] of this.places) {
+      const n = inside.get(id) ?? 0;
+      if (place.count === n) continue;
+      place.count = n;
+      this.scene.remove(place.label);
+      place.label = this.placeLabel(place.loc, n);
+      this.scene.add(place.label);
+    }
+  }
+
+  placeLabel(loc, count) {
+    const isHome = loc.type === 'home';
+    const text = count ? `${loc.name} · ${count} inside` : loc.name;
+    const label = textSprite(text, { size: 40, height: isHome ? 0.017 : 0.026, screen: true });
+    label.position.set(this.places.get(loc.id)?.pos.x ?? 0, isHome ? 6 : 12, this.places.get(loc.id)?.pos.z ?? 0);
+    label.material.opacity = isHome ? 0.75 : 0.95;
+    return label;
+  }
+
+  // ------------------------------------------------------------------ interiors
+
+  /** Can this place be looked inside? */
+  canEnter(locationId) {
+    const loc = this.world.locations.get(locationId);
+    return Boolean(loc && buildingTypeOf(this.world, loc)?.indoor);
+  }
+
+  get interiorId() {
+    return this.interior?.locationId ?? null;
+  }
+
+  /** Switch to a cut-away view of a building's inside. */
+  enter(locationId, { auto = false } = {}) {
+    if (!this.canEnter(locationId)) return false;
+    if (this.interior?.locationId === locationId) {
+      this.interior.auto = auto;
+      return true;
+    }
+    const saved = this.interior?.saved ?? { pos: this.camera.position.clone(), target: this.controls.target.clone() };
+    this.closeInterior();
+    const loc = this.world.locations.get(locationId);
+    const type = buildingTypeOf(this.world, loc);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(this.style.tunic ? '#1c1712' : '#1a1f27');
+    const model = new InteriorModel(this.kit, type, this.style, { walls: this.wallColorOf(loc) });
+    scene.add(model.group);
+    const hemi = new THREE.HemisphereLight('#fff6e8', '#4a4036', 1.5);
+    const key = new THREE.DirectionalLight('#fff1dc', 1.6);
+    key.position.set(type.width * 0.3, 14, type.depth * 0.9);
+    key.castShadow = true;
+    const size = Math.max(type.width, type.depth);
+    const c = key.shadow.camera;
+    c.left = c.bottom = -size;
+    c.right = c.top = size;
+    c.near = 1;
+    c.far = 50;
+    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.bias = -0.0008;
+    scene.add(hemi, key, key.target);
+    for (const room of type.rooms) {
+      const lamp = new THREE.PointLight(this.style.tunic ? '#ffb15e' : '#fff0d2', 0, Math.max(room.w, room.d) * 1.6, 1.4);
+      lamp.position.copy(model.at(room.x + room.w / 2, 2.4, room.z + room.d / 2));
+      scene.add(lamp);
+      model.lamps = [...(model.lamps ?? []), lamp];
+    }
+    const people = new PeopleLayer(scene, this.kit, this.style, { accent: this.accent, iconTextures: this.iconTextures, iconScale: 0.7 });
+    this.interior = { locationId, type, scene, model, people, hemi, key, saved, auto };
+
+    this.camera.position.set(0, size * 0.78 + 2.5, size * 0.72 + 3);
+    this.controls.target.set(0, 0.6, 0.5);
+    this.controls.minDistance = 3;
+    this.controls.maxDistance = 45;
+    this.focusId = null;
+    this.onModeChange?.({ inside: locationId, auto });
+    return true;
+  }
+
+  /** Back to the town view, restoring the camera. */
+  exit({ auto = false } = {}) {
+    if (!this.interior) return;
+    const { saved } = this.interior;
+    this.closeInterior();
+    this.camera.position.copy(saved.pos);
+    this.controls.target.copy(saved.target);
+    this.controls.minDistance = 6;
+    this.controls.maxDistance = 170;
+    this.onModeChange?.({ inside: null, auto });
+  }
+
+  closeInterior() {
+    if (!this.interior) return;
+    this.interior.people.dispose();
+    this.interior.model.dispose();
+    this.interior = null;
+  }
+
+  wallColorOf(loc) {
+    if (loc.type !== 'home') return undefined;
+    return this.style.tunic ? '#d9c7a0' : pickBy(['#ece6da', '#e4ece6', '#ece4ea', '#efe9d6'], loc.id);
+  }
+
+  /** While following the player, look inside wherever they are. */
+  followInside(followId) {
+    if (!followId) return;
+    const hero = this.world.getCharacter(followId);
+    if (!hero) return;
+    if (isIndoors(this.world, hero)) {
+      if (this.interior?.locationId !== hero.locationId) this.enter(hero.locationId, { auto: true });
+    } else if (this.interior) this.exit({ auto: true });
+  }
+
+  renderInterior({ t, dt, selectedId }) {
+    const { world } = this;
+    const { locationId, model, people } = this.interior;
+    const night = 1 - this.daylight;
+    this.interior.hemi.intensity = 1.5 - night * 0.8;
+    this.interior.key.intensity = 1.6 - night * 1.3;
+    for (const lamp of model.lamps ?? []) lamp.intensity = 2 + night * 10;
+
+    const occupants = occupantsOf(world, locationId);
+    const seen = new Set();
+    for (const c of occupants) {
+      seen.add(c.id);
+      const activity = c.activity?.phase === 'perform' ? c.activity : null;
+      const action = activity ? world.era.actionsById[activity.actionId] : null;
+      const spot = activity?.spot;
+      const seat = spot?.furnitureId ? model.seatPoint(spot.furnitureId, spot.seat) : null;
+      let target;
+      let pose = 'idle';
+      let heading = null;
+      let faceTowards = null;
+      if (seat) {
+        target = seat.pos;
+        pose = seat.pose === 'walk' ? 'run' : seat.pose;
+        heading = seat.heading;
+      } else {
+        target = model.roomPoint(spot?.roomId ?? model.type.entry.id, c.id);
+        if (action?.category === 'rest' && action.id !== 'wait') pose = 'lie';
+        else if (action?.category === 'work') pose = 'work';
         else if (action?.target) pose = 'talk';
       }
-
-      // Smoothly approach the target; snap if far (load, teleport).
-      if (!view.pos || view.pos.distanceTo(target) > 25) view.pos = target.clone();
-      const before = view.pos.clone();
-      view.pos.lerp(target, Math.min(1, dt * (pose === 'walk' ? 14 : 5)));
-      const moved = view.pos.clone().sub(before);
-      if (moved.lengthSq() > 1e-5) view.heading = Math.atan2(moved.x, moved.z);
-      else if (action?.target && activity?.phase === 'perform') {
-        const other = this.people.get(activity.targetId)?.pos;
-        if (other) view.heading = Math.atan2(other.x - view.pos.x, other.z - view.pos.z);
-      } else if (pose !== 'walk') {
-        const place = this.places.get(c.locationId);
-        if (place) view.heading = Math.atan2(view.pos.x - place.pos.x, view.pos.z - place.pos.z);
-      }
-
-      const g = view.group;
-      g.visible = !hidden;
-      g.position.copy(view.pos);
-      g.rotation.y = lerpAngle(g.rotation.y, view.heading, Math.min(1, dt * 8));
-      g.scale.setScalar(scale);
-      animatePerson(g, moved.lengthSq() > 1e-6 ? 'walk' : pose, t, view.phase);
-
-      const isSelected = c.id === selectedId;
-      const isHero = c.controller === 'player';
-      view.ring.visible = isSelected || isHero;
-      view.ring.material = isHero ? this.ringMats.possessed : this.ringMats.selected;
-      if (isHero) view.ring.scale.setScalar(1 + Math.sin(t * 4) * 0.12);
-
-      const headY = hidden ? 6.2 : 1.95 * scale + 0.45;
-      const emoji = activity?.phase === 'perform' ? this.iconFor(action) : null;
-      view.icon.visible = Boolean(emoji);
-      if (emoji) {
-        if (view.iconKey !== emoji) {
-          view.icon.material.map = this.iconTexture(emoji);
-          view.icon.material.needsUpdate = true;
-          view.iconKey = emoji;
-        }
-        const s = isSelected || isHero ? 1 : 0.7;
-        view.icon.scale.set(s, s, 1);
-        view.icon.position.set(view.pos.x, headY + (isSelected || isHero ? 1.1 : 0.35), view.pos.z);
-      }
-
-      const wantLabel = isSelected || isHero;
-      const text = wantLabel ? `${isHero ? '🎮 ' : ''}${fullName(c)}` : '';
-      if (view.labelText !== text) {
-        if (view.label) this.scene.remove(view.label);
-        view.label = text ? textSprite(text, { size: 40, height: 0.028, screen: true, background: isHero ? 'rgba(6,36,51,0.85)' : undefined }) : null;
-        if (view.label) this.scene.add(view.label);
-        view.labelText = text;
-      }
-      if (view.label) view.label.position.set(view.pos.x, headY + 0.25, view.pos.z);
+      if (action?.target && !seat) faceTowards = people.positionOf(activity.targetId);
+      people.update(c, {
+        target, pose, heading, faceTowards, t, dt,
+        appearAt: model.doorPoint(),
+        scale: (STAGE_SCALE[stageOf(world, c)] ?? 1) * 0.9,
+        selected: c.id === selectedId,
+        hero: c.controller === 'player',
+        emoji: activity ? iconFor(action) : null,
+        speed: 3,
+        snapDistance: 40,
+      });
     }
-    for (const id of [...this.people.keys()]) if (!seen.has(id)) this.removePerson(id);
-
-    this.updateCamera(followId, dt);
-    this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    people.prune(seen);
   }
 
   updateDaylight(hour) {
@@ -381,24 +456,32 @@ export class WorldView3D {
     this.hemi.intensity = 0.7 + 0.45 * day;
     this.hemi.color.copy(this.moonTint).lerp(this.dayTint, day);
     this.kit.setNight(1 - day);
+    this.daylight = day;
   }
 
   updateCamera(followId, dt) {
     const id = followId ?? this.focusId;
-    const view = id && this.people.get(id);
-    if (!view?.pos) return;
-    const goal = view.pos.clone().setY(0.8);
+    const layer = this.interior?.people ?? this.townPeople;
+    const pos = id && layer.positionOf(id);
+    if (!pos) return;
+    const hiddenInTown = !this.interior && !layer.views.get(id)?.group.visible;
+    if (hiddenInTown && followId) return;
+    const goal = pos.clone().setY(this.interior ? 0.6 : 0.8);
     const delta = goal.sub(this.controls.target).multiplyScalar(Math.min(1, dt * 3));
     this.controls.target.add(delta);
     this.camera.position.add(delta);
-    if (!followId && this.controls.target.distanceTo(view.pos) < 0.5) this.focusId = null;
+    if (!followId && this.controls.target.distanceTo(goal) < 0.5) this.focusId = null;
   }
 
   /** Glide the camera to a character (and zoom in a little). */
   focus(id) {
+    const c = this.world.getCharacter(id);
+    if (c && isIndoors(this.world, c)) this.enter(c.locationId, { auto: true });
+    else if (this.interior) this.exit({ auto: true });
     this.focusId = id;
     const offset = this.camera.position.clone().sub(this.controls.target);
-    if (offset.length() > 18) {
+    // Indoors the whole cut-away stays in frame; outdoors, zoom in a little.
+    if (!this.interior && offset.length() > 18) {
       offset.setLength(14);
       this.camera.position.copy(this.controls.target).add(offset);
     }
@@ -410,20 +493,23 @@ export class WorldView3D {
     const el = this.renderer.domElement;
     const ray = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
-    const pick = (e) => {
+    const aim = (e) => {
       const r = el.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, this.camera);
-      const hits = ray.intersectObjects([...this.people.values()].filter((v) => v.group.visible).map((v) => v.hit), false);
-      // In a crowd several hit-cylinders overlap: take the body nearest the ray.
-      let best = null;
-      for (const h of hits) {
-        const view = this.people.get(h.object.userData.characterId);
-        const centre = view.pos.clone().setY(view.group.scale.y);
-        const d = ray.ray.distanceToPoint(centre);
-        if (!best || d < best.d) best = { d, id: h.object.userData.characterId };
-      }
-      return best?.id ?? null;
+    };
+    const pick = (e) => {
+      aim(e);
+      return (this.interior?.people ?? this.townPeople).pick(ray);
+    };
+    /** The enterable building under the pointer (town view only). */
+    const pickBuilding = (e) => {
+      if (this.interior) return null;
+      aim(e);
+      const hit = ray.intersectObjects(this.buildingGroups, true)[0];
+      let o = hit?.object;
+      while (o && !o.userData.locationId) o = o.parent;
+      return o && this.canEnter(o.userData.locationId) ? o.userData.locationId : null;
     };
     let down = null;
     this.onPointerDown = (e) => (down = { x: e.clientX, y: e.clientY });
@@ -434,13 +520,22 @@ export class WorldView3D {
     };
     this.onDblClick = (e) => {
       const id = pick(e);
-      if (id) this.focus(id);
+      if (id) return this.focus(id);
+      const building = pickBuilding(e);
+      if (building) this.enter(building);
     };
     let lastMove = 0;
     this.onPointerMove = (e) => {
       if (e.buttons || performance.now() - lastMove < 80) return;
       lastMove = performance.now();
-      el.style.cursor = pick(e) ? 'pointer' : 'grab';
+      if (pick(e)) {
+        el.style.cursor = 'pointer';
+        el.title = '';
+        return;
+      }
+      const building = pickBuilding(e);
+      el.style.cursor = building ? 'zoom-in' : 'grab';
+      el.title = building ? `Double-click to look inside ${this.world.locations.get(building).name}` : '';
     };
     el.addEventListener('pointerdown', this.onPointerDown);
     el.addEventListener('pointerup', this.onPointerUp);
@@ -457,6 +552,7 @@ export class WorldView3D {
   }
 
   dispose() {
+    this.closeInterior();
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.scene.traverse((o) => {
@@ -474,7 +570,7 @@ function smoothstep(a, b, x) {
   return t * t * (3 - 2 * t);
 }
 
-function lerpAngle(a, b, t) {
-  const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
-  return a + d * t;
+/** A point `from` → beyond `to`, used to face away from a building. */
+function view2(from, to) {
+  return to.clone().multiplyScalar(2).sub(from);
 }

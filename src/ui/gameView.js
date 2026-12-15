@@ -6,6 +6,7 @@ import { stageOf, ageLabel } from '../sim/lifeStages.js';
 import { getRelationship, relationshipLabel } from '../sim/relationships.js';
 import { canPerform, actionCost, makeContext } from '../sim/actions/engine.js';
 import { resolveDestination, jobOf } from '../sim/locations.js';
+import { buildingTypeOf, isIndoors, whereLabel } from '../sim/interiors.js';
 import { rankOptions } from '../sim/ai/utility.js';
 import { possess, release, enqueue, removeFromQueue, stopCurrent } from '../sim/control.js';
 import { formatYear } from '../core/clock.js';
@@ -81,13 +82,13 @@ export class GameView {
           </div>
         </section>
         <aside class="panel inspector" id="inspector">
-          <div id="inspTop"></div><div id="inspSuggest"></div><div id="inspControls"></div><div id="inspBottom"></div>
+          <div id="inspHead"></div><div id="inspButton"></div><div id="inspTop"></div><div id="inspSuggest"></div><div id="inspControls"></div><div id="inspBottom"></div>
         </aside>
       </main>
       <div id="modal"></div>
       <div id="toasts"></div>`;
 
-    this.el = Object.fromEntries(['time', 'date', 'banner', 'viewTools', 'people', 'inspTop', 'inspSuggest', 'inspControls', 'inspBottom', 'log', 'modal', 'toasts'].map((id) => [id, this.root.querySelector(`#${id}`)]));
+    this.el = Object.fromEntries(['time', 'date', 'banner', 'viewTools', 'people', 'inspHead', 'inspButton', 'inspTop', 'inspSuggest', 'inspControls', 'inspBottom', 'log', 'modal', 'toasts'].map((id) => [id, this.root.querySelector(`#${id}`)]));
 
     this.createWorldView();
 
@@ -102,6 +103,12 @@ export class GameView {
     };
     this.root.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('keydown', this.onKey);
+    this.onChange = (e) => {
+      if (e.target.id !== 'enterPicker' || !e.target.value) return;
+      this.follow = false;
+      this.worldView.enter?.(e.target.value);
+    };
+    this.root.addEventListener('change', this.onChange);
     this.root.querySelector('#search').addEventListener('input', (e) => {
       this.filter = e.target.value.toLowerCase();
       this.renderPanels(true);
@@ -124,10 +131,15 @@ export class GameView {
     this.worldView?.dispose();
     const host = this.root.querySelector('#worldHost');
     const onSelect = (id) => this.select(id);
+    // Looking inside a building by hand stops the camera chasing the player.
+    const onModeChange = ({ auto }) => {
+      if (!auto) this.follow = false;
+      this.renderPanels(true);
+    };
     this.worldView = null;
     if (this.viewMode === '3d' && this.callbacks.create3D) {
       try {
-        this.worldView = this.callbacks.create3D(host, this.world, { onSelect });
+        this.worldView = this.callbacks.create3D(host, this.world, { onSelect, onModeChange });
       } catch (err) {
         console.warn('3D view failed, using 2D map:', err);
         this.viewMode = '2d';
@@ -143,6 +155,7 @@ export class GameView {
     this.running = false;
     this.root.removeEventListener('click', this.onClick);
     this.root.removeEventListener('pointerdown', this.onPointerDown);
+    this.root.removeEventListener('change', this.onChange);
     window.removeEventListener('keydown', this.onKey);
     this.unsubscribers.forEach((off) => off());
   }
@@ -232,6 +245,15 @@ export class GameView {
         break;
       case 'focus':
         if (this.selectedId) this.worldView.focus(this.selectedId);
+        break;
+      case 'enter': {
+        const id = data.loc ?? world.getCharacter(this.selectedId)?.locationId;
+        if (id) this.worldView.enter?.(id);
+        break;
+      }
+      case 'exit':
+        this.follow = false;
+        this.worldView.exit?.();
         break;
       case 'release':
         if (possessed) release(world, possessed.id);
@@ -386,6 +408,10 @@ export class GameView {
     setHTML(this.el.viewTools, this.viewToolsHTML(hero));
     setHTML(this.el.people, this.peopleHTML());
     const inspector = this.inspectorSections();
+    // The take-control button lives in its own section so frequent updates
+    // elsewhere (progress bars, money) never replace it mid-click.
+    setHTML(this.el.inspHead, inspector.head);
+    setHTML(this.el.inspButton, inspector.button);
     setHTML(this.el.inspTop, inspector.top);
     setHTML(this.el.inspSuggest, inspector.suggest);
     setHTML(this.el.inspControls, inspector.controls);
@@ -394,16 +420,35 @@ export class GameView {
   }
 
   viewToolsHTML(hero) {
+    const { world } = this;
+    const view = this.worldView;
+    const insideId = view?.interiorId ?? null;
     const modes = this.callbacks.create3D
       ? `<button data-cmd="view" data-mode="3d" class="${this.viewMode === '3d' ? 'active' : ''}">3D</button><button data-cmd="view" data-mode="2d" class="${this.viewMode === '2d' ? 'active' : ''}">2D</button>`
       : '';
-    const camera =
-      this.viewMode === '3d'
-        ? `${hero ? `<button data-cmd="follow" class="${this.follow ? 'active' : ''}">🎥 Follow ${esc(hero.firstName)}</button>` : ''}
-           ${this.selectedId ? '<button data-cmd="focus">🔍 Focus selected</button>' : ''}
-           <span class="hint">Drag to orbit · right-drag to pan · scroll to zoom · double-click a person to zoom to them</span>`
+    if (this.viewMode !== '3d') return modes;
+    const follow = hero ? `<button data-cmd="follow" class="${this.follow ? 'active' : ''}">🎥 Follow ${esc(hero.firstName)}</button>` : '';
+    const focus = this.selectedId ? '<button data-cmd="focus">🔍 Focus selected</button>' : '';
+    if (insideId) {
+      const loc = world.locations.get(insideId);
+      const type = buildingTypeOf(world, loc);
+      return `${modes}<button data-cmd="exit" class="primary-ghost">⬅ Back to town</button>
+        <span class="inside-title">${esc(loc.icon ?? '🏠')} Inside <strong>${esc(loc.name)}</strong> <span class="muted">${esc(type.label)} · ${type.rooms.length} room${type.rooms.length > 1 ? 's' : ''}</span></span>
+        ${follow}${focus}`;
+    }
+    const selected = world.getCharacter(this.selectedId);
+    const lookInside =
+      selected && view?.canEnter?.(selected.locationId) && isIndoors(world, selected)
+        ? `<button data-cmd="enter">🏠 Look inside with ${esc(selected.firstName)}</button>`
         : '';
-    return modes + camera;
+    const places = [...world.locations.values()].filter((l) => view?.canEnter?.(l.id));
+    const picker = view?.enter
+      ? `<select id="enterPicker" title="Look inside a building"><option value="">🏢 Look inside…</option>${places
+          .map((l) => `<option value="${esc(l.id)}">${esc(l.name)}</option>`)
+          .join('')}</select>`
+      : '';
+    return `${modes}${follow}${focus}${lookInside}${picker}
+      <span class="hint">Drag to orbit · scroll to zoom · double-click a person to zoom in, a building to look inside</span>`;
   }
 
   peopleHTML() {
@@ -434,7 +479,7 @@ export class GameView {
   inspectorSections() {
     const { world } = this;
     const c = world.getCharacter(this.selectedId);
-    const none = { top: '', suggest: '', controls: '', bottom: '' };
+    const none = { head: '', button: '', top: '', suggest: '', controls: '', bottom: '' };
     if (!c) {
       return { ...none, top: `<div class="empty"><h2>${esc(world.era.settingName)}, ${formatYear(world.era.startYear)}</h2>
         <p>${esc(world.era.blurb ?? '')}</p>
@@ -455,7 +500,7 @@ export class GameView {
     const activity = c.activity;
     const pct = activity ? Math.round(100 * (1 - activity.remaining / (activity.phase === 'travel' ? activity.travelTotal : activity.duration))) : 0;
 
-    const top = `
+    const head = `
       <div class="who">
         <div>
           <h2>${esc(fullName(c))}</h2>
@@ -466,17 +511,16 @@ export class GameView {
         </div>
         <div class="mood" title="${moodLabel(mood)}">${moodEmoji(mood)}<small>${moodLabel(mood)}</small></div>
       </div>
-      <div class="chips">${c.traits.map((t) => `<span class="chip">${esc(world.era.traits[t]?.label ?? t)}</span>`).join('')}</div>
-      ${
-        isHero
-          ? `<button class="big release" data-cmd="release">Release to autopilot</button>`
-          : `<button class="big possess" data-cmd="possess">🎮 Take control of ${esc(c.firstName)}</button>`
-      }
+      <div class="chips">${c.traits.map((t) => `<span class="chip">${esc(world.era.traits[t]?.label ?? t)}</span>`).join('')}</div>`;
+    const button = isHero
+      ? `<button class="big release" data-cmd="release">Release to autopilot</button>`
+      : `<button class="big possess" data-cmd="possess">🎮 Take control of ${esc(c.firstName)}</button>`;
+    const top = `
       <div class="now">
         <div class="now-label">${activity ? `${activity.phase === 'travel' ? '🚶 Heading to' : 'Now'}: <strong>${esc(activity.label)}</strong>` : '<em>Idle</em>'}
           ${activity && isHero ? '<button class="mini" data-cmd="stop">Stop</button>' : ''}</div>
         ${activity ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ''}
-        <div class="muted">At ${esc(world.locations.get(activity?.phase === 'travel' ? activity.from : c.locationId)?.name ?? '?')}</div>
+        <div class="muted">📍 ${esc(whereLabel(world, c))}</div>
       </div>
       <h3>Needs</h3>
       <div class="needs">${NEED_IDS.map((id) => `<div class="need"><span>${NEEDS[id].icon} ${NEEDS[id].label}</span><div class="bar"><div style="width:${Math.round(c.needs[id])}%;background:${needColor(c.needs[id])}"></div></div></div>`).join('')}</div>`;
@@ -487,7 +531,7 @@ export class GameView {
         .join('')}</div>
       ${this.relationshipsHTML(c)}
       ${this.memoriesHTML(c)}`;
-    return { top, bottom, suggest: isHero ? this.suggestHTML(c) : '', controls: isHero ? this.controlsHTML(c) : '' };
+    return { head, button, top, bottom, suggest: isHero ? this.suggestHTML(c) : '', controls: isHero ? this.controlsHTML(c) : '' };
   }
 
   suggestHTML(c) {
