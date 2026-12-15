@@ -44,8 +44,26 @@ async function startGame(game) {
       else view.toast('No saved game yet.', 'warn');
     },
     onMenu: showMenu,
+    quality: readQuality(),
+    onQuality: (q) => {
+      try {
+        storage()?.setItem(QUALITY_KEY, q);
+      } catch {
+        /* storage blocked: the choice just won't persist */
+      }
+    },
   });
   view.mount();
+}
+
+const QUALITY_KEY = 'lifelines.quality';
+function readQuality() {
+  try {
+    const q = storage()?.getItem(QUALITY_KEY);
+    return ['auto', 'high', 'medium', 'low'].includes(q) ? q : 'auto';
+  } catch {
+    return 'auto';
+  }
 }
 
 function hasWebGL() {

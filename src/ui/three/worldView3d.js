@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Sky } from './sky.js';
+import { TEXTURES } from './textures.js';
+import { QUALITY, PostFX, AdaptiveQuality } from './graphics.js';
 import { Kit, styleFor, textSprite, hash, pickBy } from './kit.js';
 import { BUILDINGS, buildTree } from './buildings.js';
 import { STAGE_SCALE } from './people.js';
@@ -17,7 +21,7 @@ const SLOTS_PER_RING = 9;
  * the 2D MapView, so the two are interchangeable (see GameView).
  */
 export class WorldView3D {
-  constructor(container, world, { onSelect, onModeChange } = {}) {
+  constructor(container, world, { onSelect, onModeChange, quality = 'auto' } = {}) {
     this.world = world;
     this.onSelect = onSelect;
     this.onModeChange = onModeChange;
@@ -28,26 +32,33 @@ export class WorldView3D {
     this.kit = new Kit(this.style);
     this.places = new Map();
     this.animated = [];
+    this.trees = [];
     this.iconTextures = new Map();
     this.start = performance.now();
     this.lastFrame = this.start;
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.95;
     this.renderer.domElement.className = 'world-canvas';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
     this.skyDay = new THREE.Color(world.era.theme?.sky ?? '#8ec5ff');
-    this.skyNight = new THREE.Color('#0b1430');
-    this.skyDusk = new THREE.Color('#f08a5d');
     this.dayTint = new THREE.Color('#dfefff');
     this.moonTint = new THREE.Color('#6f86c9');
     this.scene.background = this.skyDay.clone();
-    this.scene.fog = new THREE.Fog(this.skyDay.clone(), 90, 190);
+    this.scene.fog = new THREE.Fog(this.skyDay.clone(), 150, 320);
+    // Soft image-based light so materials pick up gentle reflections.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    this.scene.environment = this.envMap;
+    this.scene.environmentIntensity = 0.35;
+    this.sky = new Sky(this.scene, { day: world.era.theme?.sky });
+    this.scene.background = null;
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 400);
     this.camera.position.set(0, 52, 66);
@@ -58,14 +69,23 @@ export class WorldView3D {
     this.controls.minDistance = 6;
     this.controls.maxDistance = 170;
     this.controls.screenSpacePanning = false;
+    this.controls.addEventListener('start', () => {
+      this.focusId = null;
+      this.zoomGoal = null;
+    });
 
     this.buildLights();
     this.buildGround();
     this.buildPlaces();
     this.buildPaths();
     this.scatterTrees();
+    this.scatterGrass();
     this.accent = world.era.theme?.accent ?? '#4fc3f7';
     this.townPeople = new PeopleLayer(this.scene, this.kit, this.style, { accent: this.accent, iconTextures: this.iconTextures });
+
+    this.qualitySetting = quality;
+    this.adaptive = new AdaptiveQuality((next) => this.applyQuality(next));
+    this.applyQuality(quality === 'auto' ? 'high' : quality);
 
     this.bindPointer();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -90,13 +110,18 @@ export class WorldView3D {
     c.right = c.top = 70;
     c.near = 1;
     c.far = 260;
-    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.02;
+    this.sun.shadow.radius = 3;
     this.scene.add(this.sun, this.sun.target);
   }
 
   buildGround() {
     const grass = this.world.era.theme?.grass ?? '#6a9c4f';
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), this.kit.mat(grass, { roughness: 1 }));
+    const map = TEXTURES.grass(grass).clone();
+    map.needsUpdate = true;
+    map.repeat.set(70, 70);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), new THREE.MeshStandardMaterial({ map, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
@@ -153,10 +178,15 @@ export class WorldView3D {
       edges.push([nodes[best.i], nodes[best.j]]);
     }
     this.pathEdges = edges;
-    const mat = this.kit.mat(this.style.path, { roughness: 1 });
+    const roadTex = (this.style.tunic ? TEXTURES.earth : TEXTURES.road)(this.style.path);
+    const mat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 1 });
     for (const [a, b] of edges) {
       const len = a.distanceTo(b);
-      const road = new THREE.Mesh(new THREE.BoxGeometry(this.style.pathWidth, 0.04, len), mat);
+      const geo = new THREE.BoxGeometry(this.style.pathWidth, 0.04, len);
+      // Tile the texture along the road instead of stretching it.
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (this.style.pathWidth / 3), uv.getY(i) * (len / 3));
+      const road = new THREE.Mesh(geo, mat);
       road.position.set((a.x + b.x) / 2, 0.02, (a.z + b.z) / 2);
       road.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
       road.receiveShadow = true;
@@ -179,9 +209,92 @@ export class WorldView3D {
       const p = new THREE.Vector3(rng.float(-62, 62), 0, rng.float(-62, 62));
       if (places.some((pl) => pl.pos.distanceTo(p) < pl.radius + 3.5)) continue;
       if (nearRoad(p)) continue;
-      buildTree(this.kit, this.scene, rng.chance(this.style.tunic ? 0.6 : 0.3) ? 'pine' : 'round', p.x, p.z, rng.float(0.8, 1.4));
+      const tree = buildTree(this.kit, this.scene, rng.chance(this.style.tunic ? 0.6 : 0.3) ? 'pine' : 'round', p.x, p.z, rng.float(0.8, 1.4));
+      tree.rotation.y = rng.float(0, Math.PI * 2);
+      this.trees.push({ tree, phase: rng.float(0, 6) });
       placed++;
     }
+    this.animated.push((t) => {
+      for (const { tree, phase } of this.trees) tree.rotation.z = Math.sin(t * 1.1 + phase) * 0.025;
+    });
+  }
+
+  /** Instanced grass tufts, flowers and pebbles across open ground. */
+  scatterGrass() {
+    const rng = new Random(`${this.world.seed}-grass`);
+    const places = [...this.places.values()];
+    const grass = new THREE.Color(this.world.era.theme?.grass ?? '#6a9c4f');
+    const tuftGeo = new THREE.ConeGeometry(0.16, 0.38, 4);
+    tuftGeo.translate(0, 0.19, 0);
+    const flowerGeo = new THREE.IcosahedronGeometry(0.09, 0);
+    flowerGeo.translate(0, 0.32, 0);
+    const make = (geo, color, count) => {
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }), count);
+      mesh.userData.noAO = true;
+      mesh.receiveShadow = true;
+      return mesh;
+    };
+    const tufts = make(tuftGeo, '#ffffff', 2600);
+    const flowers = make(flowerGeo, '#ffffff', 500);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const c = new THREE.Color();
+    const palette = ['#f6e05e', '#f4a7c0', '#ffffff', '#b9a4f5', '#f28c5b'];
+    const fill = (mesh, count, colorOf, scaleRange) => {
+      let i = 0;
+      for (let tries = 0; i < count && tries < count * 6; tries++) {
+        const p = new THREE.Vector3(rng.float(-75, 75), 0, rng.float(-75, 75));
+        if (places.some((pl) => pl.pos.distanceTo(p) < pl.radius + 1.5)) continue;
+        if (this.pathEdges.some(([a, b]) => distToSegment(p, a, b) < this.style.pathWidth)) continue;
+        // Cluster: tufts like company.
+        const n = 1 + Math.floor(rng.float(0, 4));
+        for (let k = 0; k < n && i < count; k++, i++) {
+          const s = rng.float(...scaleRange);
+          q.setFromEuler(new THREE.Euler(rng.float(-0.25, 0.25), rng.float(0, 6), rng.float(-0.25, 0.25)));
+          m.compose(new THREE.Vector3(p.x + rng.float(-0.6, 0.6), 0, p.z + rng.float(-0.6, 0.6)), q, new THREE.Vector3(s, s * rng.float(0.8, 1.4), s));
+          mesh.setMatrixAt(i, m);
+          mesh.setColorAt(i, colorOf(c));
+        }
+      }
+      mesh.userData.max = i;
+      mesh.count = i;
+      mesh.instanceMatrix.needsUpdate = true;
+      this.scene.add(mesh);
+    };
+    fill(tufts, 2600, (col) => col.copy(grass).offsetHSL(rng.float(-0.03, 0.03), 0.05, rng.float(-0.12, 0.04)), [0.7, 1.4]);
+    fill(flowers, this.style.tunic ? 380 : 260, (col) => col.set(rng.pick(palette)), [0.8, 1.3]);
+    this.groundDetail = [tufts, flowers];
+  }
+
+  // ------------------------------------------------------------------ quality
+
+  /** 'auto' | 'high' | 'medium' | 'low' as chosen by the player. */
+  setQuality(setting) {
+    this.qualitySetting = setting;
+    this.adaptive.samples = [];
+    this.adaptive.cooldown = 2;
+    this.applyQuality(setting === 'auto' ? 'high' : setting);
+  }
+
+  applyQuality(name) {
+    const preset = QUALITY[name] ?? QUALITY.high;
+    this.quality = name;
+    this.preset = preset;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.pixelRatio));
+    if (this.sun.shadow.mapSize.x !== preset.shadowMapSize) {
+      this.sun.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+    }
+    for (const mesh of this.groundDetail ?? []) mesh.count = Math.floor(mesh.userData.max * preset.details);
+    this.post?.dispose();
+    this.post = new PostFX(this.renderer, this.scene, this.camera, preset, { aoRadius: 1.6 });
+    if (this.interior) {
+      this.interior.post.dispose();
+      this.interior.post = new PostFX(this.renderer, this.interior.scene, this.camera, preset, { aoRadius: 0.7, indoor: true });
+    }
+    this.resize();
+    this.onQualityChange?.(name);
   }
 
   // ------------------------------------------------------------------ town people
@@ -210,7 +323,7 @@ export class WorldView3D {
     const { world } = this;
     const frame = { t, dt, selectedId, tickFraction };
 
-    this.updateDaylight(world.clock.hour + (tickFraction * world.tickMinutes) / 60);
+    this.updateDaylight(world.clock.hour + (tickFraction * world.tickMinutes) / 60, t, dt);
     for (const animate of this.animated) animate(t);
     this.followInside(followId);
 
@@ -219,7 +332,9 @@ export class WorldView3D {
 
     this.updateCamera(followId, dt);
     this.controls.update();
-    this.renderer.render(this.interior?.scene ?? this.scene, this.camera);
+    this.sky.follow(this.camera);
+    (this.interior?.post ?? this.post).render();
+    if (this.qualitySetting === 'auto') this.adaptive.sample(dt, this.quality);
   }
 
   renderTown({ t, dt, selectedId, tickFraction }) {
@@ -338,17 +453,23 @@ export class WorldView3D {
     c.right = c.top = size;
     c.near = 1;
     c.far = 50;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.radius = 3;
     key.shadow.bias = -0.0008;
     scene.add(hemi, key, key.target);
     for (const room of type.rooms) {
-      const lamp = new THREE.PointLight(this.style.tunic ? '#ffb15e' : '#fff0d2', 0, Math.max(room.w, room.d) * 1.6, 1.4);
+      const lamp = new THREE.PointLight(this.style.tunic ? '#ffb15e' : '#fff0d2', 0, Math.max(room.w, room.d) * 1.8, 1.2);
       lamp.position.copy(model.at(room.x + room.w / 2, 2.4, room.z + room.d / 2));
       scene.add(lamp);
       model.lamps = [...(model.lamps ?? []), lamp];
     }
     const people = new PeopleLayer(scene, this.kit, this.style, { accent: this.accent, iconTextures: this.iconTextures, iconScale: 0.7 });
-    this.interior = { locationId, type, scene, model, people, hemi, key, saved, auto };
+    scene.environment = this.envMap;
+    scene.environmentIntensity = 0.45;
+    const post = new PostFX(this.renderer, scene, this.camera, this.preset, { aoRadius: 0.7, indoor: true });
+    const buffer = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    post.setSize(buffer.x, buffer.y);
+    this.interior = { locationId, type, scene, model, people, hemi, key, saved, auto, post };
 
     this.camera.position.set(0, size * 0.78 + 2.5, size * 0.72 + 3);
     this.controls.target.set(0, 0.6, 0.5);
@@ -375,6 +496,7 @@ export class WorldView3D {
     if (!this.interior) return;
     this.interior.people.dispose();
     this.interior.model.dispose();
+    this.interior.post.dispose();
     this.interior = null;
   }
 
@@ -397,9 +519,9 @@ export class WorldView3D {
     const { world } = this;
     const { locationId, model, people } = this.interior;
     const night = 1 - this.daylight;
-    this.interior.hemi.intensity = 1.5 - night * 0.8;
-    this.interior.key.intensity = 1.6 - night * 1.3;
-    for (const lamp of model.lamps ?? []) lamp.intensity = 2 + night * 10;
+    this.interior.hemi.intensity = 1.1 - night * 0.5;
+    this.interior.key.intensity = 1.3 - night * 1.05;
+    for (const lamp of model.lamps ?? []) lamp.intensity = 0.8 + night * 4.5;
 
     const occupants = occupantsOf(world, locationId);
     const seen = new Set();
@@ -438,22 +560,27 @@ export class WorldView3D {
     people.prune(seen);
   }
 
-  updateDaylight(hour) {
+  updateDaylight(hour, t = 0, dt = 0) {
     const angle = ((hour - 6) / 12) * Math.PI; // 6am sunrise, 6pm sunset
     const elevation = Math.sin(angle);
     const day = smoothstep(-0.15, 0.3, elevation);
     const dusk = Math.max(0, 1 - Math.abs(elevation) / 0.3) * (elevation > -0.2 ? 1 : 0);
 
-    const sky = this.skyNight.clone().lerp(this.skyDay, day).lerp(this.skyDusk, dusk * 0.35);
-    this.scene.background.copy(sky);
-    this.scene.fog.color.copy(sky);
+    const sunDir = new THREE.Vector3(Math.cos(angle) * 80, Math.sin(angle) * 90 + 8, 35).normalize();
+    const horizon = this.sky.update({ day, dusk, sunDir, t, dt });
+    this.scene.fog.color.copy(horizon);
+    this.scene.environmentIntensity = 0.08 + 0.17 * day;
+    this.post?.setNight(1 - day);
+    this.interior?.post.setNight(1 - day);
+    // Indoors, the world beyond the cut-away is a dimmed version of the sky.
+    if (this.interior) this.interior.scene.background.copy(horizon).multiplyScalar(0.45);
     // By night the same light becomes a cool moon on the other side of the sky.
     const moon = day < 0.5;
     const skyAngle = moon ? angle + Math.PI : angle;
     this.sun.position.set(Math.cos(skyAngle) * 80, Math.max(0.35, Math.abs(Math.sin(skyAngle))) * 90 + 8, 35);
-    this.sun.intensity = moon ? 0.55 * (1 - day * 2) + 0.1 : 0.15 + 2.3 * day;
+    this.sun.intensity = moon ? 0.55 * (1 - day * 2) + 0.1 : 0.15 + 2.1 * day;
     this.sun.color.set(moon ? '#9db4ff' : dusk > 0.4 ? '#ffc08a' : '#fff4e0');
-    this.hemi.intensity = 0.7 + 0.45 * day;
+    this.hemi.intensity = 0.6 + 0.3 * day;
     this.hemi.color.copy(this.moonTint).lerp(this.dayTint, day);
     this.kit.setNight(1 - day);
     this.daylight = day;
@@ -467,10 +594,17 @@ export class WorldView3D {
     const hiddenInTown = !this.interior && !layer.views.get(id)?.group.visible;
     if (hiddenInTown && followId) return;
     const goal = pos.clone().setY(this.interior ? 0.6 : 0.8);
-    const delta = goal.sub(this.controls.target).multiplyScalar(Math.min(1, dt * 3));
+    const delta = goal.clone().sub(this.controls.target).multiplyScalar(Math.min(1, dt * 3));
     this.controls.target.add(delta);
     this.camera.position.add(delta);
-    if (!followId && this.controls.target.distanceTo(goal) < 0.5) this.focusId = null;
+    // Ease the zoom in, too, rather than jumping.
+    if (this.zoomGoal) {
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      const len = offset.length();
+      const next = len + (this.zoomGoal - len) * Math.min(1, dt * 2.5);
+      this.camera.position.copy(this.controls.target).add(offset.setLength(next));
+      if (Math.abs(next - this.zoomGoal) < 0.2) this.zoomGoal = null;
+    }
   }
 
   /** Glide the camera to a character (and zoom in a little). */
@@ -478,13 +612,11 @@ export class WorldView3D {
     const c = this.world.getCharacter(id);
     if (c && isIndoors(this.world, c)) this.enter(c.locationId, { auto: true });
     else if (this.interior) this.exit({ auto: true });
+    // Keep tracking them until the player moves the camera themselves.
     this.focusId = id;
-    const offset = this.camera.position.clone().sub(this.controls.target);
+    const distance = this.camera.position.distanceTo(this.controls.target);
     // Indoors the whole cut-away stays in frame; outdoors, zoom in a little.
-    if (!this.interior && offset.length() > 18) {
-      offset.setLength(14);
-      this.camera.position.copy(this.controls.target).add(offset);
-    }
+    this.zoomGoal = !this.interior && distance > 20 ? 16 : null;
   }
 
   // ------------------------------------------------------------------ input
@@ -547,12 +679,18 @@ export class WorldView3D {
     const { clientWidth: w, clientHeight: h } = this.container;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.post?.setSize(size.x, size.y);
+    this.interior?.post.setSize(size.x, size.y);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
 
   dispose() {
     this.closeInterior();
+    this.post?.dispose();
+    this.sky.dispose();
+    this.envMap.dispose();
     this.resizeObserver.disconnect();
     this.controls.dispose();
     this.scene.traverse((o) => {
@@ -568,6 +706,12 @@ export class WorldView3D {
 function smoothstep(a, b, x) {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
+}
+
+function distToSegment(p, a, b) {
+  const ab = b.clone().sub(a);
+  const t = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / ab.lengthSq()));
+  return a.clone().add(ab.multiplyScalar(t)).distanceTo(p);
 }
 
 /** A point `from` → beyond `to`, used to face away from a building. */

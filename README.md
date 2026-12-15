@@ -2,7 +2,7 @@
 
 A life simulation across the ages. A whole town lives on its own: people eat, sleep, work, make friends, fall in love, have children, grow old and die. **At any moment you can take over any character**, live their life for a while, then hand them back to the AI and jump into someone else.
 
-The town is a **3D world**. Low-poly characters walk between buildings, wave their arms while they talk, and work and sleep through a day/night cycle with lit windows and moonlight. A 2D map is one click away, and the game falls back to it automatically if 3D can't load.
+The town is a **3D world**. Low-poly characters with faces, hairstyles and period clothing walk between buildings, wave their arms while they talk, and work and sleep through a day/night cycle. The sky has a sun by day and stars at night, clouds drift overhead, the trees sway, and windows glow after dark. On capable machines, ambient occlusion and bloom add soft contact shadows and glowing lights. A quality setting (Auto/High/Medium/Low) keeps the game smooth on slower computers, and Auto steps down by itself if the frame rate drops. A 2D map is one click away, and the game falls back to it automatically if 3D can't load.
 
 **People go inside buildings.** Every place is a building type with rooms and furniture: a house has a kitchen, bedrooms, a bathroom and a living room, and a tavern has a taproom with trestle tables and a hearth. When someone does something indoors, the simulation finds them a suitable free spot. They sleep in a bed (babies in the crib, couples together), cook at the stove, sit at their own desk at work, and sit in a pew for Mass. Double-click any building to see a cut-away of its inside with everyone where they are. When you follow your character, the camera goes in and out with them.
 
@@ -20,7 +20,7 @@ npm run sim -- --era medieval --days 30 --seed oakhurst   # headless run, prints
 
 | | |
 |---|---|
-| Click a person (map or list) | Inspect them |
+| Click a person (map or list) | Inspect them. Picking from the side panel also moves the camera to them, and it keeps tracking them until you drag the view |
 | **Take control** / <kbd>P</kbd> | Possess the selected character |
 | <kbd>Esc</kbd> | Release control back to the AI |
 | <kbd>Space</kbd>, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Pause / speed |
@@ -28,6 +28,7 @@ npm run sim -- --era medieval --days 30 --seed oakhurst   # headless run, prints
 | Double-click a person | Zoom the camera to them |
 | Double-click a building · **🏢 Look inside…** | See inside it (cut-away view); **⬅ Back to town** to leave |
 | 🎥 Follow | Camera follows the character you control (on by default) |
+| ✨ Quality | Graphics quality: Auto, High, Medium or Low (remembered) |
 
 While you're in control, you choose actions from the palette. Social actions ask you to pick a person. Your character's own wishes are shown as 💡 suggestions (from the same AI that runs everyone else). Toggle **Do it now** to interrupt the current activity. Toggle **act on their own** to let the AI fill in when you haven't queued anything. If your character dies, you choose an heir, or anyone else, to carry on as.
 
@@ -60,6 +61,9 @@ src/
       interior.js        cut-away interior of any building type (floors, walls, doors, windows)
       furniture.js       low-poly furniture models, one per furniture kind
       worldView3d.js     town scene, day/night, roads, trees, camera, interiors, picking
+      graphics.js        quality presets, post-processing (AO, bloom), adaptive quality
+      sky.js             gradient sky dome with sun, stars and drifting clouds
+      textures.js        procedural canvas textures (grass, planks, tiles, stone...)
   game.js      Composition root: createGame / loadGame / saveGame
 tools/         serve.js (static server), headless.js (CLI runner)
 tests/         node:test suites

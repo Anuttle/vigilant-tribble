@@ -20,11 +20,12 @@ const PANEL_INTERVAL_MS = 200;
  * same public sim APIs (possess / enqueue / release) that tests use.
  */
 export class GameView {
-  constructor(root, game, { onSave, onLoad, onMenu, create3D = null }) {
+  constructor(root, game, { onSave, onLoad, onMenu, onQuality, quality = 'auto', create3D = null }) {
+    this.quality = quality;
     this.root = root;
     this.world = game.world;
     this.sim = game.sim;
-    this.callbacks = { onSave, onLoad, onMenu, create3D };
+    this.callbacks = { onSave, onLoad, onMenu, onQuality, create3D };
     this.speed = 1;
     this.selectedId = this.world.possessedCharacters()[0]?.id ?? null;
     this.logTab = 'highlights';
@@ -99,11 +100,17 @@ export class GameView {
     // click can't be lost when the row is replaced between press and release.
     this.onPointerDown = (e) => {
       const row = e.target.closest('.person[data-select], .rel[data-select]');
-      if (row && e.button === 0) this.select(row.dataset.select);
+      if (row && e.button === 0) this.select(row.dataset.select, { focus: true });
     };
     this.root.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('keydown', this.onKey);
     this.onChange = (e) => {
+      if (e.target.id === 'qualityPicker') {
+        this.quality = e.target.value;
+        this.callbacks.onQuality?.(this.quality);
+        this.worldView.setQuality?.(this.quality);
+        return this.renderPanels(true);
+      }
       if (e.target.id !== 'enterPicker' || !e.target.value) return;
       this.follow = false;
       this.worldView.enter?.(e.target.value);
@@ -139,7 +146,8 @@ export class GameView {
     this.worldView = null;
     if (this.viewMode === '3d' && this.callbacks.create3D) {
       try {
-        this.worldView = this.callbacks.create3D(host, this.world, { onSelect, onModeChange });
+        this.worldView = this.callbacks.create3D(host, this.world, { onSelect, onModeChange, quality: this.quality });
+        this.worldView.onQualityChange = () => this.renderPanels(true);
       } catch (err) {
         console.warn('3D view failed, using 2D map:', err);
         this.viewMode = '2d';
@@ -190,7 +198,7 @@ export class GameView {
     if (!t) return;
     const d = t.dataset;
     if (d.close !== undefined) return this.closeModal();
-    if (d.select) return this.select(d.select);
+    if (d.select) return this.select(d.select, { focus: true });
     if (d.speed) return this.setSpeed(Number(d.speed));
     if (d.log) {
       this.logTab = d.log;
@@ -288,9 +296,25 @@ export class GameView {
     this.renderPanels(true);
   }
 
-  select(id) {
+  /**
+   * Select a character. Picks from the side panels also move the camera to
+   * them (clicks in the world already have the person in view).
+   */
+  select(id, { focus = false } = {}) {
+    const changed = this.selectedId !== id;
     this.selectedId = id;
+    if (focus && (changed || !this.lastFocus || performance.now() - this.lastFocus > 400)) this.focusOn(id);
     this.renderPanels(true);
+  }
+
+  focusOn(id) {
+    const c = this.world.getCharacter(id);
+    if (!c?.alive) return;
+    // Looking at someone else means the camera stops chasing the player.
+    const hero = this.world.possessedCharacters()[0];
+    if (hero && hero.id !== id) this.follow = false;
+    this.lastFocus = performance.now();
+    this.worldView.focus?.(id);
   }
 
   setSpeed(speed) {
@@ -427,6 +451,13 @@ export class GameView {
       ? `<button data-cmd="view" data-mode="3d" class="${this.viewMode === '3d' ? 'active' : ''}">3D</button><button data-cmd="view" data-mode="2d" class="${this.viewMode === '2d' ? 'active' : ''}">2D</button>`
       : '';
     if (this.viewMode !== '3d') return modes;
+    const q = this.quality ?? 'auto';
+    const effective = { high: 'High', medium: 'Medium', low: 'Low' }[view?.quality] ?? '';
+    const quality = view?.setQuality
+      ? `<select id="qualityPicker" title="Graphics quality">${[['auto', `✨ Auto${q === 'auto' && effective ? ` (${effective})` : ''}`], ['high', '✨ High'], ['medium', '✨ Medium'], ['low', '✨ Low']]
+          .map(([v, label]) => `<option value="${v}" ${v === q ? 'selected' : ''}>${label}</option>`)
+          .join('')}</select>`
+      : '';
     const follow = hero ? `<button data-cmd="follow" class="${this.follow ? 'active' : ''}">🎥 Follow ${esc(hero.firstName)}</button>` : '';
     const focus = this.selectedId ? '<button data-cmd="focus">🔍 Focus selected</button>' : '';
     if (insideId) {
@@ -434,7 +465,7 @@ export class GameView {
       const type = buildingTypeOf(world, loc);
       return `${modes}<button data-cmd="exit" class="primary-ghost">⬅ Back to town</button>
         <span class="inside-title">${esc(loc.icon ?? '🏠')} Inside <strong>${esc(loc.name)}</strong> <span class="muted">${esc(type.label)} · ${type.rooms.length} room${type.rooms.length > 1 ? 's' : ''}</span></span>
-        ${follow}${focus}`;
+        ${follow}${focus}${quality}`;
     }
     const selected = world.getCharacter(this.selectedId);
     const lookInside =
@@ -447,7 +478,7 @@ export class GameView {
           .map((l) => `<option value="${esc(l.id)}">${esc(l.name)}</option>`)
           .join('')}</select>`
       : '';
-    return `${modes}${follow}${focus}${lookInside}${picker}
+    return `${modes}${follow}${focus}${lookInside}${picker}${quality}
       <span class="hint">Drag to orbit · scroll to zoom · double-click a person to zoom in, a building to look inside</span>`;
   }
 
