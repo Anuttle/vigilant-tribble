@@ -3,6 +3,8 @@ import { setRelationship, adjustRelationship } from './relationships.js';
 import { stageAgeRange, stageOf, ageInYears } from './lifeStages.js';
 import { openJobs, assignJob } from './jobs.js';
 import { distance } from './locations.js';
+import { sleepCapacity } from './buildings/walls.js';
+import { hashString } from '../core/random.js';
 
 /**
  * Populate a fresh world with households built from the era's data
@@ -24,6 +26,7 @@ export function populateWorld(world, { households = world.era.population.househo
     });
     household.homeId = createHome(world, household).id;
     buildFamily(world, household, rng.weighted(era.population.compositions, (c) => c.weight).members);
+    fitHome(world, household);
   }
 
   // Neighbours know each other a little; some are already friends.
@@ -57,7 +60,7 @@ function createHome(world, household) {
   let spot = { x: 50, y: 50 };
   for (let tries = 0; tries < 60; tries++) {
     spot = { x: rng.int(area.x[0], area.x[1]), y: rng.int(area.y[0], area.y[1]) };
-    if (others.every((o) => distance(o, spot) > 8)) break;
+    if (others.every((o) => distance(o, spot) > 10)) break;
   }
   return world.addLocation({
     id: `home-${household.id}`,
@@ -69,6 +72,25 @@ function createHome(world, household) {
     householdId: household.id,
     ...spot,
   });
+}
+
+/**
+ * Eras may offer several home layouts (`homes.buildings`). Each household
+ * gets one with a bed for everyone, chosen by a stable hash among those
+ * that fit, so a couple may get a bungalow and a big family the house.
+ */
+function fitHome(world, household) {
+  const { era } = world;
+  const options = era.homes.buildings;
+  if (!options?.length) return;
+  const home = world.locations.get(household.homeId);
+  const size = household.memberIds.length;
+  const types = options.map((id) => era.buildings.types[id]);
+  const fits = types.filter((t) => sleepCapacity(t) >= size);
+  const pool = fits.length ? fits : [types.reduce((a, b) => (sleepCapacity(b) > sleepCapacity(a) ? b : a))];
+  const type = pool[hashString(household.id) % pool.length];
+  home.building = type.id;
+  home.name = `${household.name} ${type.label}`;
 }
 
 /**

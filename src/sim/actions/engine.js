@@ -97,6 +97,13 @@ export function startActivity(world, actor, action, target = null, opts = {}) {
   const cost = actionCost(action, ctx);
   if (cost > 0 && ctx.household) ctx.household.funds -= cost;
 
+  // Walking around by hand ends here: the action takes over from where they stood.
+  const fromPosition = actor.position ?? null;
+  if (fromPosition) {
+    actor.position = null;
+    world.bus.emit('roaming', { characterId: actor.id, roaming: false });
+  }
+
   actor.activity = {
     actionId: action.id,
     targetId: target?.id ?? null,
@@ -109,6 +116,7 @@ export function startActivity(world, actor, action, target = null, opts = {}) {
     remaining: travel > 0 ? travel : duration,
     progress: {},
     spot: null,
+    fromPosition,
   };
   if (travel === 0) beginPerforming(world, actor, action, target, ctx);
   world.bus.emit('activityStarted', { characterId: actor.id, actionId: action.id });

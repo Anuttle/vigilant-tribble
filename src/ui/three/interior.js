@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildFurniture, buildChair, paletteFor } from './furniture.js';
 import { floorTexture, TEXTURES } from './textures.js';
+import { wallLayout } from '../../sim/buildings/walls.js';
 
 const FLOORS = {
   wood: '#b48a5e', tile: '#d9d6cf', carpet: '#7d8fa3', stone: '#9b978f', earth: '#8a7354',
@@ -51,11 +52,9 @@ export class InteriorModel {
   }
 
   buildWalls() {
-    const { rooms } = this.type;
     const k = this.kit;
     const wallMat = new THREE.MeshStandardMaterial({ map: TEXTURES.plaster(this.wallColor), roughness: 0.95 });
     const capMat = k.mat(this.palette.medieval ? this.palette.dark : '#f7f5f0');
-    const D = this.type.depth;
     const segment = (x1, z1, x2, z2, h, mat = wallMat) => {
       const len = Math.hypot(x2 - x1, z2 - z1);
       if (len < 0.05) return;
@@ -73,56 +72,18 @@ export class InteriorModel {
         skirt.castShadow = false;
       }
     };
-    // Every room edge, split where it touches another room (interior wall
-    // with a doorway) or the outside (exterior wall).
-    const edges = [];
-    for (const r of rooms) {
-      edges.push({ room: r, axis: 'x', c: r.z, a: r.x, b: r.x + r.w });
-      edges.push({ room: r, axis: 'x', c: r.z + r.d, a: r.x, b: r.x + r.w });
-      edges.push({ room: r, axis: 'z', c: r.x, a: r.z, b: r.z + r.d });
-      edges.push({ room: r, axis: 'z', c: r.x + r.w, a: r.z, b: r.z + r.d });
+    // The shared wall layout (sim/buildings/walls.js): the same walls people
+    // bump into when you walk them around. Front walls are cut low so you
+    // can see in; interior walls are half height; the rest are full.
+    const { walls, doorways } = wallLayout(this.type);
+    for (const w of walls) {
+      const h = w.kind === 'interior' ? WALL_LOW : w.side === 'front' ? WALL_FRONT : WALL_FULL;
+      this.wallRun(segment, w.axis, w.c, w.a, w.b, h);
+      if (w.kind === 'exterior' && w.side === 'back') this.backWindows(w.a, w.b, w.c);
     }
-    const done = new Set();
-    for (const e of edges) {
-      // Shared parts with other rooms' collinear edges.
-      const shared = [];
-      for (const o of edges) {
-        if (o.room === e.room || o.axis !== e.axis || Math.abs(o.c - e.c) > 1e-6) continue;
-        const a = Math.max(e.a, o.a);
-        const b = Math.min(e.b, o.b);
-        if (b - a > 0.05) shared.push({ a, b, other: o.room });
-      }
-      shared.sort((p, q) => p.a - q.a);
-      let cursor = e.a;
-      const free = [];
-      for (const s of shared) {
-        if (s.a > cursor) free.push([cursor, s.a]);
-        cursor = Math.max(cursor, s.b);
-        const key = [e.axis, e.c, s.a, s.b].join('|');
-        if (done.has(key)) continue;
-        done.add(key);
-        // Interior wall with a 1m doorway in the middle.
-        const mid = (s.a + s.b) / 2;
-        const gap = s.b - s.a > 1.6 ? 0.5 : 0;
-        this.wallRun(segment, e.axis, e.c, s.a, mid - gap, WALL_LOW);
-        this.wallRun(segment, e.axis, e.c, mid + gap, s.b, WALL_LOW);
-      }
-      if (cursor < e.b) free.push([cursor, e.b]);
-      for (const [a, b] of free) {
-        const front = e.axis === 'x' && Math.abs(e.c - D) < 1e-6;
-        const back = e.axis === 'x' && Math.abs(e.c) < 1e-6;
-        if (front) {
-          const door = e.room.entry ? this.type.door.x : null;
-          if (door != null && door > a && door < b) {
-            this.wallRun(segment, 'x', e.c, a, door - 0.55, WALL_FRONT);
-            this.wallRun(segment, 'x', e.c, door + 0.55, b, WALL_FRONT);
-            k.box(this.group, 1.1, 0.03, 0.6, this.palette.dark, 0, 0, 0).position.copy(this.at(door, 0.01, D + 0.3));
-          } else this.wallRun(segment, 'x', e.c, a, b, WALL_FRONT);
-        } else {
-          this.wallRun(segment, e.axis, e.c, a, b, WALL_FULL);
-          if (back) this.backWindows(a, b);
-        }
-      }
+    for (const d of doorways) {
+      if (!d.front) continue;
+      k.box(this.group, 1.1, 0.03, 0.6, this.palette.dark, 0, 0, 0).position.copy(this.at(d.at, 0.01, d.c + 0.3));
     }
   }
 
@@ -132,13 +93,13 @@ export class InteriorModel {
     else segment(c, a, c, b, h);
   }
 
-  backWindows(a, b) {
+  backWindows(a, b, c = 0) {
     const k = this.kit;
     const n = Math.max(1, Math.floor((b - a) / 3));
     for (let i = 0; i < n; i++) {
       const x = a + ((b - a) * (i + 0.5)) / n;
       const pane = k.box(this.group, 1.1, 0.9, 0.05, k.windowMat, 0, 0, 0);
-      pane.position.copy(this.at(x, 1.55, T / 2 + 0.03));
+      pane.position.copy(this.at(x, 1.55, c + T / 2 + 0.03));
       pane.castShadow = false;
     }
   }
@@ -237,7 +198,12 @@ export class InteriorModel {
 
   /** Just inside the front door. */
   doorPoint(outside = false) {
-    return this.at(this.type.door.x, 0, this.type.depth + (outside ? 1.2 : -0.6));
+    return this.at(this.type.door.x, 0, this.type.door.z + (outside ? 1.2 : -0.6));
+  }
+
+  /** Building metres → scene position (for people walked around by hand). */
+  planPoint(x, z) {
+    return this.at(x, 0, z);
   }
 
   dispose() {

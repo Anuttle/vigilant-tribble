@@ -2,6 +2,7 @@ import { FURNITURE } from './furniture.js';
 import { BUILDING_TYPES } from './types.js';
 
 export { FURNITURE, BUILDING_TYPES };
+export { wallLayout, moveInside, sleepCapacity, furnitureObstacles } from './walls.js';
 
 /**
  * Prepare a building catalog: give every furniture piece a stable id and its
@@ -52,6 +53,7 @@ function prepareType(id, spec, furniture, problems) {
     category: spec.category,
     model: spec.model ?? id,
     indoor: spec.indoor !== false,
+    exterior: spec.exterior ?? null,
     width,
     depth,
     rooms,

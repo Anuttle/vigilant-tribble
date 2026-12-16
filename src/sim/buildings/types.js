@@ -11,6 +11,12 @@
  *
  * `indoor: false` types (fields, parks, a smithy yard) still have areas and
  * stations for the simulation, but people there are drawn out in the open.
+ *
+ * `exterior` describes the outside for renderers (see ui/three/architecture.js):
+ * storeys, roof style, wall material, windows, porch/chimney/garden and
+ * extra features. Rooms may set their own `storeys` and `roof`, which is
+ * how a building gets wings of different heights. Types without one keep a
+ * hand-built model (`model`).
  */
 const f = (kind, x, z, rot = 0) => ({ kind, x, z, rot });
 
@@ -21,6 +27,7 @@ export const BUILDING_TYPES = {
     category: 'home',
     model: 'house',
     indoor: true,
+    exterior: { roof: 'gable', walls: 'siding', porch: true, chimney: true, garden: true },
     rooms: [
       {
         id: 'kitchen', label: 'Kitchen', x: 0, z: 0, w: 5, d: 4.5, floor: 'tile',
@@ -44,19 +51,89 @@ export const BUILDING_TYPES = {
       },
     ],
   },
+  // An L-shaped bungalow: the bedroom wing juts forward beside a porch.
+  bungalow: {
+    label: 'Bungalow',
+    category: 'home',
+    model: 'house',
+    indoor: true,
+    exterior: { roof: 'hip', walls: 'brick', porch: true, chimney: true, garden: true },
+    rooms: [
+      {
+        id: 'kitchen', label: 'Kitchen', x: 0, z: 0, w: 4.5, d: 4, floor: 'tile',
+        furniture: [f('stove', 0.9, 0.4), f('fridge', 2.0, 0.4), f('counter', 3.5, 0.4), f('diningTable', 2.4, 2.3)],
+      },
+      {
+        id: 'living', label: 'Living room', x: 4.5, z: 0, w: 6, d: 5, floor: 'wood', entry: true, door: 3,
+        furniture: [f('tv', 3, 0.3), f('sofa', 3, 2.6, 2), f('armchair', 5.4, 1.6, 3), f('desk', 0.9, 0.4), f('playmat', 1.3, 4.0)],
+      },
+      {
+        id: 'bath', label: 'Bathroom', x: 10.5, z: 0, w: 2.5, d: 5, floor: 'tile',
+        furniture: [f('shower', 0.6, 0.6), f('bathtub', 1.7, 1.6), f('basin', 0.45, 3.9, 1), f('toilet', 2.0, 4.5, 2)],
+      },
+      {
+        id: 'bedroom', label: 'Bedroom', x: 0, z: 4, w: 4.5, d: 5, floor: 'wood',
+        furniture: [f('bed', 2.6, 3.6, 2), f('wardrobe', 0.4, 2.5, 1), f('crib', 4.0, 1.2)],
+      },
+    ],
+  },
   cottage: {
     label: 'Cottage',
     category: 'home',
     model: 'cottage',
     indoor: true,
+    exterior: { roof: 'thatch', walls: 'plaster', halfTimber: true, chimney: true, garden: true },
     rooms: [
       {
         id: 'hall', label: 'Hall', x: 0, z: 0, w: 9, d: 6.5, floor: 'earth', entry: true, door: 4.5,
         furniture: [
           f('hearth', 4.5, 0.55), f('diningTable', 2.2, 3.1), f('bed', 7.8, 1.3), f('singleBed', 8.4, 4.3),
-          f('crib', 6.9, 5.0), f('pallet', 6.2, 3.1, 1), f('basin', 0.5, 0.5), f('shrine', 2.0, 0.25),
+          f('crib', 6.9, 5.0), f('pallet', 5.9, 3.3, 1), f('basin', 0.5, 0.5), f('shrine', 2.0, 0.25),
           f('spinningWheel', 0.8, 5.4, 1), f('bench', 2.4, 5.8, 2), f('chest', 6.0, 0.35),
         ],
+      },
+    ],
+  },
+  // A longhouse: family hall at one end, the animals' byre under a lower roof.
+  longhouse: {
+    label: 'Longhouse',
+    category: 'home',
+    model: 'cottage',
+    indoor: true,
+    exterior: { roof: 'thatch', walls: 'plaster', halfTimber: true, chimney: true, garden: true },
+    rooms: [
+      {
+        id: 'hall', label: 'Hall', x: 0, z: 0, w: 10, d: 6.5, floor: 'earth', entry: true, door: 4.6,
+        furniture: [
+          f('hearth', 4.5, 0.55), f('diningTable', 2.2, 3.1), f('bed', 8.8, 1.3), f('singleBed', 9.4, 4.4),
+          f('crib', 7.9, 5.4), f('pallet', 6.6, 3.2, 1), f('basin', 0.5, 0.5), f('shrine', 2.0, 0.25),
+          f('spinningWheel', 0.8, 5.4, 1), f('bench', 2.4, 5.9, 2), f('chest', 6.6, 0.35),
+        ],
+      },
+      {
+        id: 'byre', label: 'Byre', x: 10, z: 0, w: 5, d: 6.5, floor: 'earth', storeys: 0.85, ridge: 'x',
+        furniture: [f('hayPile', 2.5, 1.5), f('trough', 2.5, 5.9), f('chest', 4.2, 4.2, 3)],
+      },
+    ],
+  },
+  // A small croft with a stone lean-to store on the side.
+  croft: {
+    label: 'Croft',
+    category: 'home',
+    model: 'cottage',
+    indoor: true,
+    exterior: { roof: 'thatch', walls: 'stone', chimney: true, garden: true },
+    rooms: [
+      {
+        id: 'hall', label: 'Hall', x: 0, z: 0, w: 7, d: 5.5, floor: 'earth', entry: true, door: 3.6,
+        furniture: [
+          f('hearth', 3.5, 0.55), f('bed', 5.8, 1.4), f('diningTable', 2.0, 3.2), f('crib', 6.3, 4.6),
+          f('basin', 0.5, 0.5), f('chest', 0.7, 5.1),
+        ],
+      },
+      {
+        id: 'store', label: 'Store', x: 7, z: 0, w: 2.5, d: 5.5, floor: 'earth', storeys: 0.8, roof: 'shed',
+        furniture: [f('chest', 1.25, 0.4), f('pallet', 1.25, 3.6)],
       },
     ],
   },
@@ -67,17 +144,18 @@ export const BUILDING_TYPES = {
     category: 'work',
     model: 'tower',
     indoor: true,
+    exterior: { roof: 'flat', walls: 'glass', features: ['rooftop', 'canopy', 'sign'] },
     rooms: [
       {
-        id: 'floor', label: 'Open-plan office', x: 0, z: 0, w: 10, d: 7, floor: 'carpet',
+        id: 'floor', label: 'Open-plan office', x: 0, z: 0, w: 10, d: 7, floor: 'carpet', storeys: 6,
         furniture: [
           f('workDesk', 1.8, 1.2), f('workDesk', 5, 1.2), f('workDesk', 8.2, 1.2),
           f('workDesk', 1.8, 4.2), f('workDesk', 5, 4.2), f('workDesk', 8.2, 4.2),
         ],
       },
-      { id: 'meeting', label: 'Meeting room', x: 10, z: 0, w: 5, d: 7, floor: 'carpet', furniture: [f('conferenceTable', 2.5, 3.5, 1)] },
+      { id: 'meeting', label: 'Meeting room', x: 10, z: 0, w: 5, d: 7, floor: 'carpet', storeys: 3, furniture: [f('conferenceTable', 2.5, 3.5, 1)] },
       {
-        id: 'lobby', label: 'Lobby', x: 0, z: 7, w: 15, d: 4, floor: 'tile', entry: true, door: 7.5,
+        id: 'lobby', label: 'Lobby', x: 0, z: 7, w: 15, d: 4, floor: 'tile', entry: true, door: 7.5, storeys: 1.4,
         furniture: [f('waitingChairs', 3, 0.5), f('sofa', 11.5, 0.6), f('fridge', 14.3, 0.4)],
       },
     ],
@@ -87,6 +165,7 @@ export const BUILDING_TYPES = {
     category: 'work',
     model: 'civic',
     indoor: true,
+    exterior: { storeys: 2, roof: 'hip', walls: 'stone', windows: 'tall', features: ['columns', 'steps', 'dome', 'flag'] },
     rooms: [
       {
         id: 'hall', label: 'Service hall', x: 0, z: 0, w: 12, d: 9, floor: 'stone', entry: true, door: 6,
@@ -99,11 +178,12 @@ export const BUILDING_TYPES = {
     category: 'work',
     model: 'hospital',
     indoor: true,
+    exterior: { roof: 'flat', walls: 'concrete', windows: 'band', features: ['cross', 'canopy', 'rooftop', 'sign'] },
     rooms: [
-      { id: 'ward', label: 'Ward', x: 0, z: 0, w: 9, d: 5, floor: 'tile', furniture: [f('hospitalBed', 1.2, 1.2), f('hospitalBed', 3.4, 1.2), f('hospitalBed', 5.6, 1.2), f('hospitalBed', 7.8, 1.2)] },
-      { id: 'office', label: 'Doctor’s office', x: 9, z: 0, w: 4, d: 5, floor: 'tile', furniture: [f('workDesk', 2, 1.2), f('hospitalBed', 2.6, 3.7, 1)] },
+      { id: 'ward', label: 'Ward', x: 0, z: 0, w: 9, d: 5, floor: 'tile', storeys: 4, furniture: [f('hospitalBed', 1.2, 1.2), f('hospitalBed', 3.4, 1.2), f('hospitalBed', 5.6, 1.2), f('hospitalBed', 7.8, 1.2)] },
+      { id: 'office', label: 'Doctor’s office', x: 9, z: 0, w: 4, d: 5, floor: 'tile', storeys: 4, furniture: [f('workDesk', 2, 1.2), f('hospitalBed', 2.6, 3.7, 1)] },
       {
-        id: 'reception', label: 'Reception', x: 0, z: 5, w: 13, d: 4.5, floor: 'tile', entry: true, door: 6.5,
+        id: 'reception', label: 'Reception', x: 0, z: 5, w: 13, d: 4.5, floor: 'tile', entry: true, door: 6.5, storeys: 1.4,
         furniture: [f('nurseStation', 4, 1), f('waitingChairs', 10, 1, 2), f('workDesk', 10, 3.4)],
       },
     ],
@@ -113,17 +193,18 @@ export const BUILDING_TYPES = {
     category: 'learning',
     model: 'school',
     indoor: true,
+    exterior: { roof: 'flat', walls: 'brick', windows: 'tall', features: ['flag', 'sign'] },
     rooms: [
       {
-        id: 'classA', label: 'Classroom A', x: 0, z: 0, w: 7, d: 7, floor: 'wood',
+        id: 'classA', label: 'Classroom A', x: 0, z: 0, w: 7, d: 7, floor: 'wood', storeys: 2,
         furniture: [f('lectern', 3.5, 1.2), ...grid('schoolDesk', 3, 3, 1.6, 2.6, 2, 1.6)],
       },
       {
-        id: 'classB', label: 'Classroom B', x: 7, z: 0, w: 7, d: 7, floor: 'wood',
+        id: 'classB', label: 'Classroom B', x: 7, z: 0, w: 7, d: 7, floor: 'wood', storeys: 2,
         furniture: [f('lectern', 3.5, 1.2), ...grid('schoolDesk', 3, 3, 1.6, 2.6, 2, 1.6)],
       },
       {
-        id: 'hallway', label: 'Hallway', x: 0, z: 7, w: 14, d: 3, floor: 'tile', entry: true, door: 7,
+        id: 'hallway', label: 'Hallway', x: 0, z: 7, w: 14, d: 3, floor: 'tile', entry: true, door: 7, storeys: 1.3,
         furniture: [f('lectern', 12.5, 1.5, 3), f('bench', 3, 2.5, 2), f('bookshelf', 9, 0.3)],
       },
     ],
@@ -133,6 +214,7 @@ export const BUILDING_TYPES = {
     category: 'food',
     model: 'cafe',
     indoor: true,
+    exterior: { storeys: 2, roof: 'flat', walls: 'brick', windows: 'shop', features: ['awning', 'outdoorSeating', 'sign'] },
     rooms: [
       {
         id: 'cafe', label: 'Café', x: 0, z: 0, w: 10, d: 7, floor: 'wood', entry: true, door: 5,
@@ -149,6 +231,7 @@ export const BUILDING_TYPES = {
     category: 'fitness',
     model: 'gym',
     indoor: true,
+    exterior: { storeys: 1.6, roof: 'flat', walls: 'concrete', windows: 'shop', features: ['stripe', 'sign'] },
     rooms: [
       {
         id: 'floor', label: 'Gym floor', x: 0, z: 0, w: 12, d: 8, floor: 'rubber', entry: true, door: 9.5,
@@ -165,6 +248,7 @@ export const BUILDING_TYPES = {
     category: 'shop',
     model: 'store',
     indoor: true,
+    exterior: { storeys: 1.5, roof: 'flat', walls: 'concrete', windows: 'shop', features: ['canopy', 'sign'] },
     rooms: [
       {
         id: 'floor', label: 'Shop floor', x: 0, z: 0, w: 12, d: 8, floor: 'tile', entry: true, door: 6,
@@ -181,6 +265,7 @@ export const BUILDING_TYPES = {
     category: 'nightlife',
     model: 'bar',
     indoor: true,
+    exterior: { storeys: 2, roof: 'flat', walls: 'brick', features: ['neon'] },
     rooms: [
       {
         id: 'bar', label: 'Bar', x: 0, z: 0, w: 11, d: 8, floor: 'wood', entry: true, door: 9,
@@ -193,6 +278,7 @@ export const BUILDING_TYPES = {
     category: 'learning',
     model: 'library',
     indoor: true,
+    exterior: { storeys: 2, roof: 'gable', ridge: 'z', walls: 'stone', windows: 'tall', features: ['columns', 'steps'] },
     rooms: [
       {
         id: 'stacks', label: 'Reading room', x: 0, z: 0, w: 12, d: 8.5, floor: 'carpet', entry: true, door: 6,
@@ -219,10 +305,11 @@ export const BUILDING_TYPES = {
     category: 'work',
     model: 'castle',
     indoor: true,
+    exterior: { roof: 'flat', walls: 'stone', windows: 'small', features: ['crenellations', 'towers', 'banner'] },
     rooms: [
-      { id: 'hall', label: 'Great hall', x: 0, z: 0, w: 10, d: 8, floor: 'stone', entry: true, door: 5, furniture: [f('longTable', 5, 3.2), f('hearth', 5, 0.55), f('bench', 2, 7.2, 2), f('bench', 8, 7.2, 2)] },
-      { id: 'solar', label: 'Solar', x: 10, z: 0, w: 5, d: 4, floor: 'wood', furniture: [f('writingDesk', 2.5, 1), f('chest', 4.2, 3.4), f('bed', 1.2, 2.6, 1)] },
-      { id: 'kitchen', label: 'Kitchen', x: 10, z: 4, w: 5, d: 4, floor: 'stone', furniture: [f('workTable', 2.5, 2), f('hearth', 2.5, 0.5)] },
+      { id: 'hall', label: 'Great hall', x: 0, z: 0, w: 10, d: 8, floor: 'stone', entry: true, door: 5, storeys: 2.4, furniture: [f('longTable', 5, 3.2), f('hearth', 5, 0.55), f('bench', 2, 7.2, 2), f('bench', 8, 7.2, 2)] },
+      { id: 'solar', label: 'Solar', x: 10, z: 0, w: 5, d: 4, floor: 'wood', storeys: 1.6, furniture: [f('writingDesk', 2.5, 1), f('chest', 0.7, 3.6), f('bed', 3.7, 2.85, 1)] },
+      { id: 'kitchen', label: 'Kitchen', x: 10, z: 4, w: 5, d: 4, floor: 'stone', storeys: 1.6, furniture: [f('workTable', 2.5, 2), f('hearth', 2.5, 0.5)] },
     ],
   },
   church: {
@@ -230,6 +317,7 @@ export const BUILDING_TYPES = {
     category: 'worship',
     model: 'church',
     indoor: true,
+    exterior: { storeys: 2.2, roof: 'gable', ridge: 'z', walls: 'stone', windows: 'lancet', bands: false, features: ['belfry'] },
     rooms: [
       {
         id: 'nave', label: 'Nave', x: 0, z: 0, w: 9, d: 13, floor: 'stone', entry: true, door: 4.5,
@@ -245,6 +333,7 @@ export const BUILDING_TYPES = {
     category: 'food',
     model: 'tavern',
     indoor: true,
+    exterior: { storeys: 2, roof: 'gable', walls: 'plaster', halfTimber: true, jetty: true, chimney: true, features: ['hangingSign'] },
     rooms: [
       {
         id: 'taproom', label: 'Taproom', x: 0, z: 0, w: 11, d: 8, floor: 'wood', entry: true, door: 5.5,
@@ -271,6 +360,7 @@ export const BUILDING_TYPES = {
     category: 'work',
     model: 'mill',
     indoor: true,
+    exterior: { storeys: 2, roof: 'gable', walls: 'stone', windows: 'small', features: ['waterwheel'] },
     rooms: [{ id: 'floor', label: 'Mill floor', x: 0, z: 0, w: 7, d: 6, floor: 'wood', entry: true, door: 3.5, furniture: [f('millstone', 3.5, 2.2), f('chest', 1, 5.4), f('chest', 6, 5.4)] }],
   },
   farmland: {
@@ -301,6 +391,7 @@ export const BUILDING_TYPES = {
     category: 'other',
     model: 'generic',
     indoor: true,
+    exterior: { roof: 'gable' },
     rooms: [{ id: 'room', label: 'Main room', x: 0, z: 0, w: 8, d: 6, floor: 'wood', entry: true, door: 4, furniture: [f('bench', 4, 1), f('diningTable', 4, 3.5)] }],
   },
 };

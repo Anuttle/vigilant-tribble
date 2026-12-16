@@ -41,6 +41,7 @@ export function createCharacter(world, spec) {
     lastSchoolDay: -1,
     controller: 'ai',
     queue: [],
+    position: null,
     memories: [],
     pregnancy: null,
     starvingMinutes: 0,

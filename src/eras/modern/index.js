@@ -53,7 +53,7 @@ export const modern = defineEra({
     { id: 'bar', name: 'The Copper Fox', icon: '🍸', building: 'bar', x: 8, y: 40, tags: ['nightlife', 'food', 'social', 'work'] },
     { id: 'library', name: 'Public Library', icon: '📚', building: 'library', x: 52, y: 46, tags: ['learning', 'work'] },
   ],
-  homes: { icon: '🏠', building: 'house', labels: ['House', 'Apartment', 'Townhouse', 'Bungalow'], area: { x: [6, 94], y: [58, 93] } },
+  homes: { icon: '🏠', building: 'house', buildings: ['house', 'bungalow'], labels: ['House', 'Apartment', 'Townhouse', 'Bungalow'], area: { x: [6, 94], y: [58, 93] } },
   school: { locationId: 'school', hours: [8, 15], days: WEEKDAYS, skill: 'logic' },
 
   jobs: [

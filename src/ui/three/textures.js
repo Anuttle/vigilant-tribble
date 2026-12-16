@@ -140,6 +140,88 @@ export const TEXTURES = {
   rubber: (base = '#3b3f45') => canvasTexture(`rubber${base}`, 128, (g, s, r) => speckle(g, s, r, base, 0.25, 900, 1.5)),
   road: (base = '#5c6066') => canvasTexture(`road${base}`, 128, (g, s, r) => speckle(g, s, r, base, 0.12, 1400, 1.5)),
   plaster: (base = '#ece6da') => canvasTexture(`plaster${base}`, 128, (g, s, r) => speckle(g, s, r, base, 0.04, 900, 3)),
+  // ---- facades and roofs (one tile = 2 m square, see wallMaterial)
+  brick: (base = '#a5543c') =>
+    canvasTexture(`brick${base}`, 256, (g, s, r) => {
+      g.fillStyle = '#cfc6b8';
+      g.fillRect(0, 0, s, s);
+      const rows = 26;
+      const h = s / rows;
+      const w = h * 3.2;
+      for (let y = 0; y < rows; y++) {
+        for (let x = (y % 2) * (-w / 2); x < s; x += w) {
+          g.fillStyle = shade(base, (r() - 0.5) * 0.16);
+          g.fillRect(x + 1, y * h + 1, w - 2, h - 2);
+        }
+      }
+    }),
+  siding: (base = '#e8e4da') =>
+    canvasTexture(`siding${base}`, 128, (g, s, r) => {
+      const rows = 16;
+      const h = s / rows;
+      for (let y = 0; y < rows; y++) {
+        g.fillStyle = shade(base, (r() - 0.5) * 0.03);
+        g.fillRect(0, y * h, s, h);
+        g.fillStyle = shade(base, -0.14);
+        g.fillRect(0, y * h + h - 2, s, 2);
+        g.fillStyle = shade(base, 0.06);
+        g.fillRect(0, y * h, s, 1);
+      }
+    }),
+  concrete: (base = '#c9c7c2') =>
+    canvasTexture(`concrete${base}`, 128, (g, s, r) => {
+      speckle(g, s, r, base, 0.05, 700, 2);
+      g.fillStyle = shade(base, -0.1);
+      g.fillRect(0, s / 2 - 1, s, 1.5);
+      g.fillRect(s / 2 - 1, 0, 1.5, s);
+    }),
+  ashlar: (base = '#a39d92') =>
+    canvasTexture(`ashlar${base}`, 256, (g, s, r) => {
+      g.fillStyle = shade(base, -0.16);
+      g.fillRect(0, 0, s, s);
+      const rows = 8;
+      const h = s / rows;
+      for (let y = 0; y < rows; y++) {
+        let x = y % 2 ? -h * 0.7 : 0;
+        while (x < s) {
+          const w = h * (1.2 + r() * 1.1);
+          g.fillStyle = shade(base, (r() - 0.5) * 0.1);
+          g.fillRect(x + 1.5, y * h + 1.5, w - 3, h - 3);
+          x += w;
+        }
+      }
+    }),
+  thatch: (base = '#b59a5c') =>
+    canvasTexture(`thatch${base}`, 128, (g, s, r) => {
+      g.fillStyle = base;
+      g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 900; i++) {
+        g.strokeStyle = shade(base, (r() - 0.5) * 0.25);
+        g.globalAlpha = 0.6;
+        const x = r() * s;
+        const y = r() * s;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + (r() - 0.5) * 3, y + 6 + r() * 10);
+        g.stroke();
+      }
+      g.globalAlpha = 1;
+      for (let y = 0; y < s; y += s / 4) {
+        g.fillStyle = shade(base, -0.15);
+        g.fillRect(0, y, s, 2);
+      }
+    }),
+  shingles: (base = '#4a4f57') =>
+    canvasTexture(`shingles${base}`, 128, (g, s, r) => {
+      const rows = 10;
+      const h = s / rows;
+      for (let y = 0; y < rows; y++) {
+        for (let x = (y % 2) * (-h * 0.6); x < s; x += h * 1.2) {
+          g.fillStyle = shade(base, (r() - 0.5) * 0.12);
+          g.fillRect(x, y * h, h * 1.2 - 1.5, h - 1.5);
+        }
+      }
+    }),
 };
 
 /** A texture for a floor type, repeated to cover w x d metres at ~`scale` m per tile. */

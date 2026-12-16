@@ -25,6 +25,7 @@ export function buildingTypeOf(world, location) {
 /** Is the character inside a roofed building right now (not on the road)? */
 export function isIndoors(world, c) {
   if (c.activity?.phase === 'travel') return false;
+  if (c.position) return Boolean(c.position.inside);
   return Boolean(buildingTypeOf(world, world.locations.get(c.locationId))?.indoor);
 }
 
@@ -154,6 +155,13 @@ export function describeSpot(world, c) {
 /** One-line "where" for the inspector. */
 export function whereLabel(world, c) {
   const activity = c.activity;
+  if (c.position) {
+    const loc = world.locations.get(c.locationId);
+    if (!c.position.inside) return `Out walking, near ${loc?.name ?? 'town'}`;
+    const type = buildingTypeOf(world, loc);
+    const room = type?.rooms.find((r) => c.position.x >= r.x && c.position.x <= r.x + r.w && c.position.z >= r.z && c.position.z <= r.z + r.d);
+    return `Inside ${loc?.name ?? '?'}${room && type.rooms.length > 1 ? ` · ${room.label}` : ''}`;
+  }
   if (activity?.phase === 'travel') {
     const from = world.locations.get(activity.from)?.name ?? '?';
     const to = world.locations.get(activity.destination)?.name ?? '?';

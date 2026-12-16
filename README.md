@@ -2,9 +2,15 @@
 
 A life simulation across the ages. A whole town lives on its own: people eat, sleep, work, make friends, fall in love, have children, grow old and die. **At any moment you can take over any character**, live their life for a while, then hand them back to the AI and jump into someone else.
 
-The town is a **3D world**. Low-poly characters with faces, hairstyles and period clothing walk between buildings, wave their arms while they talk, and work and sleep through a day/night cycle. The sky has a sun by day and stars at night, clouds drift overhead, the trees sway, and windows glow after dark. On capable machines, ambient occlusion and bloom add soft contact shadows and glowing lights. A quality setting (Auto/High/Medium/Low) keeps the game smooth on slower computers, and Auto steps down by itself if the frame rate drops. A 2D map is one click away, and the game falls back to it automatically if 3D can't load.
+The town is a **3D world**. Low-poly characters walk between buildings, wave their arms while they talk, and work and sleep through a day/night cycle. The sky has a sun by day and stars at night, clouds drift overhead, the trees sway, and windows glow after dark. On capable machines, ambient occlusion and bloom add soft contact shadows and glowing lights. A quality setting (Auto/High/Medium/Low) keeps the game smooth on slower computers, and Auto steps down by itself if the frame rate drops. A 2D map is one click away, and the game falls back to it automatically if 3D can't load.
 
 **People go inside buildings.** Every place is a building type with rooms and furniture: a house has a kitchen, bedrooms, a bathroom and a living room, and a tavern has a taproom with trestle tables and a hearth. When someone does something indoors, the simulation finds them a suitable free spot. They sleep in a bed (babies in the crib, couples together), cook at the stove, sit at their own desk at work, and sit in a pew for Mass. Double-click any building to see a cut-away of its inside with everyone where they are. When you follow your character, the camera goes in and out with them.
+
+**Walk your character around with WASD.** While you control someone, the keys move them through town relative to the camera (<kbd>Shift</kbd> to run). They bump into buildings, walk in through front doors, move between rooms without passing through walls or furniture, and walk back out. Choosing an action hands them back to the simulation, starting from wherever you left them.
+
+**Everyone has their own face.** Each character gets a stable mix of head shape, jaw, eye colour and size, brows, nose, lips, ears and skin. Women tend toward softer jaws, lashes and fuller lips; men toward heavier brows, and many grown men have stubble, a moustache or a beard. Children have rounder faces and bigger eyes, elders go grey and get wrinkles, and some modern people wear glasses or earrings. Bodies differ too (shoulders, waist, skirts and dresses today, long gowns and veils in 1350).
+
+**Buildings are built from their floor plans.** The outside of every house, shop and church is worked out from the same rooms people walk around inside: an L-shaped plan gives an L-shaped bungalow with a porch in the corner, a byre gets a lower roof than the longhouse it belongs to, a tower rises over its lobby. The front door is where the plan's door is, windows sit on the outside walls of real rooms (small ones for bathrooms), and the chimney stands over the hearth or stove. Roofs come in gable, hip, thatch, lean-to and flat styles, with porches, gardens, columns, domes, belfries, jettied upper floors, half-timbering, battlements and shop signs carrying each place's name. Homes come in several layouts (house or bungalow today; cottage, longhouse or croft in 1350), and each household gets one with a bed for everybody.
 
 It starts in the **modern day** and is built to work back through history. **Medieval England (1350)** is already playable. It reuses the same engine, to show that adding an era is mostly data.
 
@@ -22,6 +28,7 @@ npm run sim -- --era medieval --days 30 --seed oakhurst   # headless run, prints
 |---|---|
 | Click a person (map or list) | Inspect them. Picking from the side panel also moves the camera to them, and it keeps tracking them until you drag the view |
 | **Take control** / <kbd>P</kbd> | Possess the selected character |
+| <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> / arrows | Walk the character you control (camera-relative); <kbd>Shift</kbd> runs. Walk into a front door to go inside |
 | <kbd>Esc</kbd> | Release control back to the AI |
 | <kbd>Space</kbd>, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Pause / speed |
 | Drag · right-drag · scroll | Orbit · pan · zoom the 3D camera |
@@ -40,8 +47,10 @@ src/
   sim/         Shared rules of life, reused by every era
     needs.js, traits.js, lifeStages.js, character.js, relationships.js,
     family.js, jobs.js, death.js, locations.js, generator.js
-    buildings/           building types (rooms + furniture) and furniture kinds, era-independent
+    buildings/           building types (rooms, furniture, exterior) and furniture kinds, era-independent
+      walls.js           wall layout, doorways and collision, shared by renderers and movement
     interiors.js         who sits where: picks a free, suitable seat when an activity starts
+    roaming.js           walking a character by hand: free positions, doors, walls and furniture
     actions/engine.js    runs any action definition (validate → travel → perform → complete)
     actions/library.js   reusable action factories (meals, sleep, work, school, social...)
     ai/utility.js        utility AI: scores every possible (action, target) option
@@ -55,8 +64,10 @@ src/
     mapView.js           2D SVG world view (fallback)
     three/               3D world view (Three.js)
       kit.js             era visual styles, cached materials, primitives, text sprites
-      buildings.js       procedural building catalog (tower, church, mill...)
-      people.js          procedural low-poly characters + poses (walk, sit, lie, work, dance...)
+      architecture.js    building exteriors worked out from floor plans (wings, roofs, windows, features)
+      buildings.js       hand-built models for open-air places (park, fields, market, smithy...)
+      people.js          procedural low-poly characters, bodies, hair, clothing + poses
+      faces.js           per-character faces (shape, eyes, brows, nose, lips, facial hair...)
       personView.js      people in a scene: movement, facing, rings, bubbles, labels, picking
       interior.js        cut-away interior of any building type (floors, walls, doors, windows)
       furniture.js       low-poly furniture models, one per furniture kind
@@ -77,12 +88,14 @@ Key design decisions:
 - **Traits work through tags.** An "Active" trait likes anything tagged `fitness`, so it works with a modern gym and medieval archery alike, without era-specific code.
 - **Renderers are swappable views.** `WorldView3D` and the 2D `MapView` share one small interface (`render(state)`, `focus(id)`, `dispose()`). Both only *read* the world, so the simulation, tests and headless runner never touch Three.js. The 3D scene is built entirely from code (no model files): a location names a `model` from the building catalog, and an era picks a visual `theme.style`.
 - **Buildings are data the simulation understands, not just scenery.** A building type (`sim/buildings/types.js`) lists rooms and furniture. A furniture kind (`furniture.js`) says what it is for (`uses`: action ids or tags), how many people fit, and whether seats are for staff. When an activity starts, `interiors.js` picks the best free seat. It prefers an exact match over a tag match, puts workers at their job's `station`, keeps babies in cribs and couples together, and never gives two people the same seat. Then it stores the result on the activity as plain data (`activity.spot`). Seat geometry is computed once in the catalog, so the 3D view only has to read it. Because the choice is deterministic, saves and replays stay exact.
+- **Walking by hand is still the same world.** A character you steer gets a free `position` (town coordinates, or building metres when inside), and their `locationId` follows along, so every action works from wherever you walked to. Walls and furniture come from the same wall layout the interior view draws (`buildings/walls.js`), so you can't walk through anything you can see. The renderer only decides step size and where buildings stand in town. The AI never moves a character you're walking, and positions save and load like everything else.
+- **Exteriors are derived, not drawn by hand.** `three/architecture.js` turns a building type into its outside: rooms with the same height and roof merge into wings, and an `exterior` block on the type picks the roof, walls, windows and features. A new building type gets a matching outside without new model code. Each building's static parts are then merged into a few draw calls (`bakeStatic`), so a detailed town stays fast.
 - **Systems are the extension point for rules.** An era can add its own (e.g. a disease model) through `era.systems` without touching the engine.
 
 ## Adding an era
 
 1. Create `src/eras/<id>/index.js` exporting `defineEra({...})`. Copy `medieval/index.js` as a template.
-2. Fill in content. Give each location a `building` type (`cafe`, `tavern`, `church`, ... from `src/sim/buildings/types.js`; add your own with `buildingTypes`, and new furniture with `furniture`), and give each job a `station` (the furniture kind they work at, e.g. `serviceCounter`). Set `homes.building` too. The type supplies the exterior `model`, and a location can override it. Then set `theme.style` (`modern`, `medieval`, or a new style in `three/kit.js`), plus `sky`, `grass` and the number of `trees`. Also fill in `lifeStages`, `lifespan`, `names`, `locations` (with `tags` such as `food`, `outdoors`, `nightlife`), `jobs`, `skills`, `currency`, `economy`, `homes`, `fertility`, `events`.
+2. Fill in content. Give each location a `building` type (`cafe`, `tavern`, `church`, ... from `src/sim/buildings/types.js`; add your own with `buildingTypes`, and new furniture with `furniture`), and give each job a `station` (the furniture kind they work at, e.g. `serviceCounter`). Set `homes.building` too (or offer several layouts with `homes.buildings`, and each household gets one that has a bed for everyone). Describe each building type's outside with `exterior` (storeys, roof, walls, windows, porch/chimney/garden and features; rooms can set their own `storeys`, `roof` and `ridge`); open-air types can name a hand-built `model` instead. Then set `theme.style` (`modern`, `medieval`, or a new style in `three/kit.js`), plus `sky`, `grass` and the number of `trees`. Also fill in `lifeStages`, `lifespan`, `names`, `locations` (with `tags` such as `food`, `outdoors`, `nightlife`), `jobs`, `skills`, `currency`, `economy`, `homes`, `fertility`, `events`.
 3. Build `actions` mostly from `sim/actions/library.js` factories, relabelled for the period:
    ```js
    mealAction({ id: 'stew', label: 'Cook a stew over the fire', cost: 0.3, skill: 'cooking' }),
@@ -97,6 +110,9 @@ Key design decisions:
 - [x] Modern day (2026)
 - [x] Medieval England (1350)
 - [x] Building types with rooms and furniture; people go inside
+- [x] Walk your character with WASD, in and out of buildings
+- [x] Unique faces per character; exteriors built from floor plans
+- [ ] Multi-storey interiors (stairs, upstairs bedrooms)
 - [ ] The 1980s · the Jazz Age (1920s) · Victorian London (1880s) · Ancient Rome (79 CE)
 - [ ] Inheritance and wills across generations; family tree view
 - [ ] Moving out and building new households when children grow up

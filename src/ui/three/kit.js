@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * Visual styles per era "look". An era picks one with `theme.style`; new
@@ -70,6 +71,11 @@ export class Kit {
       this.materials.set(key, new THREE.MeshStandardMaterial({ color, roughness, metalness, flatShading: true, transparent, opacity }));
     }
     return this.materials.get(key);
+  }
+
+  /** A colour lighter/darker (and optionally more/less saturated) than `hex`. */
+  shade(hex, light, saturation = 0) {
+    return `#${new THREE.Color(hex).offsetHSL(0, saturation, light).getHexString()}`;
   }
 
   /** A material that lights up at night. `base` keeps some glow by day (forges, neon). */
@@ -154,6 +160,60 @@ export class Kit {
   door(parent, w, d, color = this.style.door, x = 0, width = 0.9, height = 1.6) {
     this.box(parent, width, height, 0.1, color, x, 0, d / 2 + 0.03);
   }
+}
+
+/**
+ * Merge a static model's meshes into one mesh per material, so a building
+ * made of hundreds of boxes costs a handful of draw calls. Anything marked
+ * `userData.dynamic` (turning wheels, swinging signs) is left alone, as are
+ * meshes with several materials.
+ */
+export function bakeStatic(group) {
+  group.updateMatrixWorld(true);
+  const inverse = group.matrixWorld.clone().invert();
+  const buckets = new Map();
+  const remove = [];
+  const visit = (o) => {
+    if (o.userData.dynamic) return;
+    if (o.isMesh && !o.isInstancedMesh && !Array.isArray(o.material)) {
+      const key = `${o.material.uuid}|${o.castShadow}`;
+      if (!buckets.has(key)) buckets.set(key, { material: o.material, cast: o.castShadow, noAO: false, parts: [] });
+      const bucket = buckets.get(key);
+      const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
+      for (const name of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(name)) geo.deleteAttribute(name);
+      if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+      if (!geo.attributes.normal) geo.computeVertexNormals();
+      geo.clearGroups();
+      bucket.parts.push(geo);
+      bucket.noAO ||= Boolean(o.userData.noAO);
+      remove.push(o);
+    }
+    for (const child of o.children) visit(child);
+  };
+  for (const child of group.children) visit(child);
+  for (const o of remove) {
+    o.geometry.dispose();
+    o.parent.remove(o);
+  }
+  // Drop groups left empty.
+  const prune = (o) => {
+    for (const child of [...o.children]) {
+      prune(child);
+      if (child.type === 'Group' && !child.children.length && !child.userData.dynamic) o.remove(child);
+    }
+  };
+  prune(group);
+  for (const { material, cast, noAO, parts } of buckets.values()) {
+    const merged = mergeGeometries(parts, false);
+    parts.forEach((p) => p.dispose());
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = cast;
+    mesh.receiveShadow = true;
+    mesh.userData.noAO = noAO;
+    group.add(mesh);
+  }
+  return group;
 }
 
 /** Canvas-text sprite (labels, emoji bubbles). */

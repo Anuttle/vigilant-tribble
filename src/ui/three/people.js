@@ -1,43 +1,76 @@
 import * as THREE from 'three';
-import { pickBy } from './kit.js';
+import { pickBy, hash } from './kit.js';
+import { faceOf, buildFace } from './faces.js';
 
 /** Body scale per life stage. */
 export const STAGE_SCALE = { baby: 0.36, child: 0.6, teen: 0.86, adult: 1, elder: 0.96 };
 
 const HAIR_STYLES = {
-  female: ['long', 'long', 'bob', 'bun', 'ponytail'],
-  male: ['short', 'short', 'buzz', 'swept', 'short'],
+  modern: {
+    female: ['long', 'long', 'bob', 'bun', 'ponytail', 'pixie', 'curly'],
+    male: ['short', 'short', 'buzz', 'swept', 'sidePart', 'curly'],
+  },
+  medieval: {
+    female: ['long', 'braid', 'bun', 'braid'],
+    male: ['bowl', 'short', 'shaggy', 'bowl'],
+  },
 };
 
 /**
  * Deterministic appearance: the same character always looks the same, and
- * the shirt uses the household colour so families read at a glance.
+ * the shirt uses the household colour so families read at a glance. Faces
+ * come from faces.js; `stage` changes proportions and greys hair with age.
  */
-export function appearanceOf(character, style, householdColor) {
+export function appearanceOf(character, style, householdColor, stage = 'adult') {
   const sex = character.sex === 'female' ? 'female' : 'male';
+  const id = character.id;
+  const era = style.tunic ? 'medieval' : 'modern';
+  const face = faceOf(character, stage, style);
+  let hairStyle = pickBy(HAIR_STYLES[era][sex], id, 'style');
+  if (stage === 'baby') hairStyle = 'baby';
+  else if (stage === 'elder' && sex === 'male' && hash(`${id}bald`) % 3 === 0) hairStyle = 'bald';
+  const hair = face.grey ?? pickBy(style.hair, id, 'hair');
+  // What people wear: skirts and dresses for some women today, long
+  // kirtles for women in 1350; men keep trousers/hose and short tunics.
+  let lower = 'trousers';
+  if (sex === 'female' && stage !== 'baby') lower = style.tunic ? 'gown' : pickBy(['trousers', 'skirt', 'trousers', 'dress'], id, 'lower');
+  const hat = style.tunic && stage !== 'baby' ? pickBy(sex === 'female' ? ['coif', 'veil', null] : ['cap', null, null, 'hood'], id, 'hat') : null;
+  // Under a coif or veil only a little hair shows at the front.
+  if (hat === 'coif' || hat === 'veil') hairStyle = 'covered';
   return {
-    skin: pickBy(style.skin, character.id, 'skin'),
-    hair: pickBy(style.hair, character.id, 'hair'),
-    pants: pickBy(style.pants, character.id, 'pants'),
-    shoes: pickBy(style.tunic ? ['#3b2a1a', '#4a3423', '#2e241b'] : ['#2b2b2b', '#f1f1f1', '#5a3a28', '#3a4a6a'], character.id, 'shoes'),
+    sex,
+    stage,
+    face,
+    skin: pickBy(style.skin, id, 'skin'),
+    hair,
+    pants: pickBy(style.pants, id, 'pants'),
+    shoes: pickBy(style.tunic ? ['#3b2a1a', '#4a3423', '#2e241b'] : ['#2b2b2b', '#f1f1f1', '#5a3a28', '#3a4a6a'], id, 'shoes'),
     shirt: householdColor,
-    hairStyle: pickBy(HAIR_STYLES[sex], character.id, 'style'),
-    // Medieval headwear: coifs and caps for some villagers.
-    hat: style.tunic ? pickBy(sex === 'female' ? ['coif', 'coif', null] : ['cap', null, null, 'hood'], character.id, 'hat') : null,
+    hairStyle,
+    lower,
+    // Medieval headwear: coifs and veils for women, caps and hoods for men.
+    hat,
     tunic: style.tunic,
   };
 }
 
 const shade = (hex, amount) => `#${new THREE.Color(hex).offsetHSL(0, 0, amount).getHexString()}`;
 
+/** A key that changes when someone's look should be rebuilt (growing up). */
+export function lookKey(look) {
+  return `${look.stage}|${look.shirt}`;
+}
+
 /** Build a low-poly person. Limbs are pivot groups so they can swing. */
 export function buildPerson(k, look) {
   const root = new THREE.Group();
   const body = new THREE.Group(); // tilted when lying down
   root.add(body);
+  const female = look.sex === 'female';
   const shirt = k.mat(look.shirt, { roughness: 0.9 });
   const skin = k.mat(look.skin, { roughness: 0.7 });
   const hair = k.mat(look.hair, { roughness: 0.75 });
+  const young = look.stage === 'baby' || look.stage === 'child';
 
   const limb = (x, y, w, h, d, material) => {
     const pivot = new THREE.Group();
@@ -50,102 +83,164 @@ export function buildPerson(k, look) {
     return pivot;
   };
 
-  // Legs with shoes.
-  const legL = limb(-0.12, 0.82, 0.17, 0.82, 0.19, k.mat(look.pants));
-  const legR = limb(0.12, 0.82, 0.17, 0.82, 0.19, k.mat(look.pants));
-  for (const leg of [legL, legR]) k.box(leg, 0.19, 0.11, 0.27, look.shoes, 0, -0.85, 0.04);
+  // Legs with shoes. Women's legs sit a touch closer together.
+  const legX = female ? 0.105 : 0.12;
+  const legMat = look.lower === 'skirt' || look.lower === 'dress' ? skin : k.mat(look.pants);
+  const legL = limb(-legX, 0.82, 0.16, 0.82, 0.18, legMat);
+  const legR = limb(legX, 0.82, 0.16, 0.82, 0.18, legMat);
+  for (const leg of [legL, legR]) k.box(leg, 0.18, 0.11, 0.27, look.shoes, 0, -0.85, 0.04);
 
-  // Torso: shoulders slightly wider than the waist, a belt and a collar.
-  k.box(body, 0.5, 0.36, 0.29, shirt, 0, 0.8);
-  k.box(body, 0.56, 0.32, 0.31, shirt, 0, 1.14);
+  // Torso: men broader at the shoulder, women narrower with a defined waist.
+  const shoulders = female ? 0.48 : 0.58;
+  const waist = female ? 0.4 : 0.5;
+  const hips = female ? 0.5 : 0.5;
+  k.box(body, hips, 0.2, 0.28, look.lower === 'trousers' ? k.mat(look.pants) : shirt, 0, 0.72);
+  k.box(body, waist, 0.24, 0.27, shirt, 0, 0.9);
+  k.box(body, shoulders, 0.34, 0.3, shirt, 0, 1.12);
+  if (female && !young) k.box(body, waist * 0.92, 0.13, 0.06, shirt, 0, 1.13, 0.16);
+  if (look.lower === 'skirt') k.cylinder(body, 0.22, 0.34, 0.42, k.mat(look.pants), 0, 0.4, 0, 10);
+  if (look.lower === 'dress') k.cylinder(body, 0.22, 0.36, 0.5, shirt, 0, 0.32, 0, 10);
   if (look.tunic) {
-    k.cylinder(body, 0.27, 0.35, 0.44, shirt, 0, 0.44, 0, 8);
-    k.box(body, 0.53, 0.06, 0.32, '#4a3423', 0, 0.86);
-  } else {
-    k.box(body, 0.52, 0.06, 0.31, shade(look.pants, -0.12), 0, 0.8);
-    k.box(body, 0.06, 0.05, 0.02, '#c9a24a', 0, 0.805, 0.16);
+    if (look.lower === 'gown') k.cylinder(body, 0.25, 0.4, 0.82, shirt, 0, 0.08, 0, 10);
+    else k.cylinder(body, 0.27, 0.35, 0.44, shirt, 0, 0.44, 0, 8);
+    k.box(body, waist + 0.03, 0.06, 0.3, '#4a3423', 0, 0.86);
+  } else if (look.lower === 'trousers') {
+    k.box(body, waist + 0.02, 0.06, 0.29, shade(look.pants, -0.12), 0, 0.8);
+    k.box(body, 0.06, 0.05, 0.02, '#c9a24a', 0, 0.805, 0.15);
   }
   k.box(body, 0.22, 0.05, 0.2, shade(look.shirt, -0.1), 0, 1.44);
 
-  const armL = limb(-0.35, 1.42, 0.13, 0.6, 0.15, shirt);
-  const armR = limb(0.35, 1.42, 0.13, 0.6, 0.15, shirt);
-  for (const arm of [armL, armR]) k.box(arm, 0.12, 0.13, 0.13, skin, 0, -0.72);
+  const armX = shoulders / 2 + 0.065;
+  const armW = female ? 0.11 : 0.13;
+  const armL = limb(-armX, 1.42, armW, 0.6, 0.14, shirt);
+  const armR = limb(armX, 1.42, armW, 0.6, 0.14, shirt);
+  for (const arm of [armL, armR]) k.box(arm, armW - 0.01, 0.13, 0.12, skin, 0, -0.72);
 
-  // Head and face.
-  k.box(body, 0.14, 0.1, 0.14, skin, 0, 1.46);
+  // Neck and head; children's heads are bigger for their size.
+  k.box(body, 0.13, 0.1, 0.13, skin, 0, 1.46);
   const head = new THREE.Group();
   head.position.y = 1.72;
+  if (young) head.scale.setScalar(look.stage === 'baby' ? 1.3 : 1.15);
   body.add(head);
-  k.box(head, 0.4, 0.42, 0.38, skin, 0, -0.2);
-  k.box(head, 0.07, 0.09, 0.06, shade(look.skin, -0.06), 0, -0.1, 0.2); // nose
-  k.box(head, 0.12, 0.025, 0.02, '#8a4b45', 0, -0.17, 0.195); // mouth
-  const eyes = new THREE.Group();
-  eyes.position.set(0, -0.02, 0.19);
-  head.add(eyes);
-  for (const x of [-0.09, 0.09]) {
-    const white = k.box(eyes, 0.085, 0.07, 0.015, '#f7f7f2', x, -0.035, 0);
-    white.castShadow = false;
-    k.box(eyes, 0.045, 0.055, 0.015, '#1d1b1a', x + (x > 0 ? -0.01 : 0.01), -0.03, 0.008).castShadow = false;
-    k.box(head, 0.1, 0.022, 0.02, shade(look.hair, -0.05), x, 0.055, 0.195).castShadow = false; // brow
-  }
-  for (const x of [-0.205, 0.205]) k.box(head, 0.03, 0.09, 0.07, skin, x, -0.1, 0); // ears
-  buildHair(k, head, look.hairStyle, hair);
-  if (look.hat) buildHat(k, head, look.hat);
+  const { eyes } = buildFace(k, head, look.face, look, THREE);
+  buildHair(k, head, look.hairStyle, hair, look.face);
+  if (look.hat) buildHat(k, head, look.hat, look.face);
 
   root.userData.parts = { body, legL, legR, armL, armR, head, eyes };
   return root;
 }
 
-function buildHair(k, head, style, hair) {
-  // Head box spans y -0.2..0.22, z -0.19..0.19.
+function buildHair(k, head, style, hair, face) {
+  // The head box spans x ±W/2, y from -0.2 to top, z ±D/2.
+  const W = face.width + 0.03;
+  const D = face.depth + 0.03;
+  const top = -0.2 + face.height;
+  const cap = (h = 0.15) => k.box(head, W, h, D, hair, 0, top - h + 0.03);
+  const back = (h, extra = 0) => k.box(head, W + extra, h, 0.1, hair, 0, top - h, -D / 2 + 0.03);
+  const sides = (h, depth = 0.2, y = top - h) => {
+    for (const s of [-1, 1]) k.box(head, 0.04, h, depth, hair, s * (W / 2 - 0.01), y, -D / 2 + depth / 2);
+  };
+  const fringe = (w = W * 0.8, h = 0.07, x = 0) => k.box(head, w, h, 0.05, hair, x, top - h, D / 2 - 0.02);
   switch (style) {
+    case 'baby':
+      k.box(head, W * 0.7, 0.04, D * 0.7, hair, 0, top);
+      break;
+    case 'covered':
+      fringe(W * 0.85, 0.06);
+      break;
+    case 'bald':
+      back(0.18);
+      sides(0.14, 0.3, top - 0.28);
+      break;
     case 'buzz':
-      k.box(head, 0.41, 0.06, 0.39, hair, 0, 0.2);
+      k.box(head, W - 0.01, 0.06, D - 0.01, hair, 0, top - 0.02);
       break;
     case 'swept':
-      k.box(head, 0.43, 0.15, 0.41, hair, 0, 0.17);
-      k.box(head, 0.3, 0.08, 0.15, hair, -0.05, 0.27, 0.12);
-      k.box(head, 0.43, 0.26, 0.1, hair, 0, -0.08, -0.17);
+      cap();
+      k.box(head, W * 0.7, 0.08, 0.15, hair, -0.05, top + 0.02, D / 2 - 0.1);
+      back(0.26);
+      break;
+    case 'sidePart':
+      cap(0.16);
+      k.box(head, W * 0.6, 0.06, D * 0.8, hair, W * 0.15, top + 0.02);
+      back(0.24);
+      sides(0.12);
+      break;
+    case 'curly':
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        k.sphere(head, 0.1, hair, Math.cos(a) * W * 0.36, top + 0.02, Math.sin(a) * D * 0.3 - 0.02);
+      }
+      k.sphere(head, 0.13, hair, 0, top + 0.05, 0);
+      back(face.female ? 0.34 : 0.22, 0.04);
+      break;
+    case 'shaggy':
+      cap(0.16);
+      back(0.34, 0.04);
+      sides(0.26, 0.3);
+      fringe(W * 0.9, 0.09);
+      break;
+    case 'bowl':
+      k.box(head, W + 0.02, 0.2, D + 0.02, hair, 0, top - 0.15);
+      fringe(W, 0.1);
       break;
     case 'long':
-      k.box(head, 0.43, 0.15, 0.41, hair, 0, 0.17);
-      k.box(head, 0.44, 0.6, 0.12, hair, 0, -0.42, -0.17);
-      for (const x of [-0.2, 0.2]) k.box(head, 0.06, 0.45, 0.3, hair, x, -0.25, -0.04);
+      cap();
+      k.box(head, W + 0.01, 0.6, 0.12, hair, 0, top - 0.75, -D / 2 + 0.03);
+      sides(0.48, 0.3);
+      fringe(W * 0.45, 0.07, -W * 0.18);
+      break;
+    case 'braid':
+      cap();
+      back(0.3);
+      for (let i = 0; i < 4; i++) k.sphere(head, 0.06 - i * 0.006, hair, 0, top - 0.35 - i * 0.11, -D / 2 - 0.04);
       break;
     case 'bob':
-      k.box(head, 0.44, 0.16, 0.42, hair, 0, 0.17);
-      k.box(head, 0.46, 0.32, 0.14, hair, 0, -0.15, -0.16);
-      for (const x of [-0.21, 0.21]) k.box(head, 0.06, 0.3, 0.32, hair, x, -0.12, -0.03);
-      k.box(head, 0.34, 0.06, 0.06, hair, 0, 0.12, 0.19);
+      cap(0.16);
+      k.box(head, W + 0.02, 0.32, 0.14, hair, 0, top - 0.37, -D / 2 + 0.04);
+      sides(0.3, 0.32);
+      fringe(W * 0.8, 0.06);
+      break;
+    case 'pixie':
+      cap(0.14);
+      k.box(head, W * 0.55, 0.08, 0.08, hair, W * 0.12, top - 0.06, D / 2 - 0.02).rotation.z = 0.2;
+      back(0.2);
       break;
     case 'bun':
-      k.box(head, 0.43, 0.15, 0.41, hair, 0, 0.17);
-      k.box(head, 0.43, 0.3, 0.1, hair, 0, -0.12, -0.17);
-      k.sphere(head, 0.12, hair, 0, 0.3, -0.16);
+      cap();
+      back(0.3);
+      k.sphere(head, 0.12, hair, 0, top + 0.08, -D / 2 + 0.03);
       break;
     case 'ponytail':
-      k.box(head, 0.43, 0.15, 0.41, hair, 0, 0.17);
-      k.box(head, 0.43, 0.28, 0.1, hair, 0, -0.1, -0.17);
-      k.box(head, 0.1, 0.42, 0.1, hair, 0, -0.3, -0.26);
+      cap();
+      back(0.28);
+      k.box(head, 0.1, 0.42, 0.1, hair, 0, top - 0.52, -D / 2 - 0.06);
       break;
     case 'short':
     default:
-      k.box(head, 0.43, 0.14, 0.41, hair, 0, 0.17);
-      k.box(head, 0.43, 0.28, 0.1, hair, 0, -0.1, -0.17);
-      for (const x of [-0.205, 0.205]) k.box(head, 0.03, 0.12, 0.2, hair, x, 0.02, -0.06);
+      cap(0.14);
+      back(0.28);
+      sides(0.12);
   }
 }
 
-function buildHat(k, head, hat) {
+function buildHat(k, head, hat, face) {
+  const W = face.width + 0.06;
+  const D = face.depth + 0.06;
+  const top = -0.2 + face.height;
   if (hat === 'coif') {
-    k.box(head, 0.46, 0.2, 0.44, '#efe8d8', 0, 0.13, -0.01);
-    k.box(head, 0.46, 0.4, 0.1, '#efe8d8', 0, -0.25, -0.18);
+    k.box(head, W, 0.2, D, '#efe8d8', 0, top - 0.17, -0.01);
+    k.box(head, W, 0.4, 0.1, '#efe8d8', 0, top - 0.6, -D / 2 + 0.03);
+  } else if (hat === 'veil') {
+    k.box(head, W + 0.02, 0.12, D + 0.02, '#f3eee2', 0, top - 0.06);
+    k.box(head, W + 0.06, 0.62, 0.08, '#f3eee2', 0, top - 0.66, -D / 2);
+    for (const s of [-1, 1]) k.box(head, 0.04, 0.5, D * 0.7, '#f3eee2', s * (W / 2 + 0.02), top - 0.5, -0.06);
   } else if (hat === 'cap') {
-    k.box(head, 0.45, 0.13, 0.43, '#6b4a2b', 0, 0.2);
+    k.box(head, W - 0.01, 0.13, D - 0.01, '#6b4a2b', 0, top - 0.02);
   } else if (hat === 'hood') {
-    k.box(head, 0.5, 0.22, 0.48, '#5a6b3a', 0, 0.13, -0.02);
-    k.box(head, 0.5, 0.5, 0.12, '#5a6b3a', 0, -0.32, -0.21);
-    k.box(head, 0.62, 0.1, 0.48, '#5a6b3a', 0, -0.32, -0.02);
+    k.box(head, W + 0.04, 0.22, D + 0.04, '#5a6b3a', 0, top - 0.09, -0.02);
+    k.box(head, W + 0.04, 0.5, 0.12, '#5a6b3a', 0, top - 0.54, -D / 2 - 0.02);
+    k.box(head, W + 0.16, 0.1, D + 0.04, '#5a6b3a', 0, top - 0.54, -0.02);
   }
 }
 

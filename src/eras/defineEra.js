@@ -91,6 +91,10 @@ export function validateEra(era) {
   // Buildings: every place is a known type, and every job's station exists there.
   const types = era.buildings?.types ?? {};
   if (era.homes && !types[era.homes.building]) problems.push(`homes use unknown building type "${era.homes.building}"`);
+  for (const id of era.homes?.buildings ?? []) {
+    if (!types[id]) problems.push(`homes use unknown building type "${id}"`);
+    else if (types[id].category !== 'home') problems.push(`home building "${id}" is not a home`);
+  }
   for (const loc of era.locations ?? []) {
     if (!types[loc.building]) problems.push(`location "${loc.id}" has unknown building type "${loc.building}"`);
   }

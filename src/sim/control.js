@@ -32,6 +32,8 @@ export const playerController = {
       });
       world.bus.emit('playerActionRejected', { characterId: character.id, actionId: order.actionId, reason: check.reason });
     }
+    // While you walk them around by hand, nothing else moves them.
+    if (character.position) return null;
     return world.settings.autonomyWhenIdle ? aiController.decide(world, character) : null;
   },
 };
@@ -56,6 +58,7 @@ export function release(world, characterId) {
   if (!character || character.controller !== 'player') return false;
   character.controller = 'ai';
   character.queue = [];
+  character.position = null;
   world.record(`${fullName(character)} is living on autopilot again.`, { characters: [character.id], kind: 'control' });
   world.bus.emit('possessionChanged', { characterId, controller: 'ai' });
   return true;

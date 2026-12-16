@@ -156,6 +156,14 @@ export const FURNITURE_MODELS = {
     k.box(g, w, h, d, p.wood, 0, 0, 0);
     k.box(g, 0.02, h - 0.2, 0.02, p.dark, 0, 0.1, d / 2 + 0.01);
   },
+  hayPile(k, g, { size: [w, d], height: h }, p) {
+    k.box(g, w, h * 0.6, d, p.straw, 0, 0, 0);
+    k.box(g, w * 0.8, h * 0.4, d * 0.75, p.straw, 0.05, h * 0.6, -0.05).rotation.y = 0.08;
+  },
+  trough(k, g, { size: [w, d], height: h }, p) {
+    k.box(g, w, h, d, p.wood, 0, 0, 0);
+    k.box(g, w - 0.12, 0.04, d - 0.12, '#4a90c2', 0, h - 0.06, 0);
+  },
   chest(k, g, { size: [w, d], height: h }, p) {
     k.box(g, w, h, d, p.wood, 0, 0, 0);
     k.box(g, w + 0.02, 0.06, d + 0.02, p.dark, 0, h * 0.7, 0);

@@ -78,7 +78,7 @@ export const medieval = defineEra({
     { id: 'forest', name: 'Hollow Wood', icon: '🌲', building: 'woodland', x: 70, y: 50, tags: ['forage', 'outdoors'] },
     { id: 'river', name: 'Riverbank', icon: '🏞️', building: 'riverbank', x: 6, y: 74, tags: ['bathing', 'outdoors'] },
   ],
-  homes: { icon: '🛖', building: 'cottage', labels: ['Cottage', 'Croft', 'Hut', 'Longhouse'], area: { x: [18, 94], y: [60, 93] } },
+  homes: { icon: '🛖', building: 'cottage', buildings: ['cottage', 'longhouse', 'croft'], labels: ['Cottage', 'Croft', 'Hut', 'Longhouse'], area: { x: [18, 94], y: [60, 93] } },
   school: null,
 
   jobs: [

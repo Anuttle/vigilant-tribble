@@ -55,6 +55,8 @@ export const FURNITURE = {
   spinningWheel: { label: 'the spinning wheel', size: [0.9, 0.7], height: 0.9, seats: 1, layout: 'front', pose: 'sit', chairs: true, uses: ['chores'] },
   wardrobe: { label: 'the wardrobe', size: [1.2, 0.6], height: 2, seats: 0, layout: 'front', uses: [] },
   chest: { label: 'a chest', size: [1, 0.5], height: 0.5, seats: 0, layout: 'front', uses: [] },
+  hayPile: { label: 'the hay', size: [2, 1.6], height: 0.6, seats: 2, layout: 'on', pose: 'lie', uses: ['nap'], fallback: ['sleep', 'passOut'] },
+  trough: { label: 'the trough', size: [2, 0.5], height: 0.5, seats: 0, layout: 'front', uses: [] },
 
   // ---- washing
   shower: { label: 'the shower', size: [1, 1], height: 2.1, seats: 1, layout: 'on', pose: 'stand', uses: ['shower'] },

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { textSprite, hash } from './kit.js';
-import { buildPerson, animatePerson, appearanceOf } from './people.js';
+import { buildPerson, animatePerson, appearanceOf, lookKey } from './people.js';
 import { householdHue } from '../format.js';
 import { fullName } from '../../sim/character.js';
 
@@ -41,11 +41,22 @@ export class PeopleLayer {
     this.hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
   }
 
-  view(c) {
+  view(c, stage = 'adult') {
+    // Household colour, steered away from skin-like oranges so clothes read as clothes.
+    const hue = (50 + (householdHue(c.householdId) / 360) * 325) % 360;
+    const shirt = `#${new THREE.Color().setHSL(hue / 360, 0.6, 0.48).getHexString()}`;
+    const look = appearanceOf(c, this.style, shirt, stage);
     let view = this.views.get(c.id);
+    // Growing up (or moving household) rebuilds the body, keeping its place.
+    if (view && view.key !== lookKey(look)) {
+      const { pos, heading } = view;
+      this.remove(c.id);
+      view = this.view(c, stage);
+      Object.assign(view, { pos, heading });
+      return view;
+    }
     if (view) return view;
-    const shirt = `#${new THREE.Color().setHSL(householdHue(c.householdId) / 360, 0.6, 0.5).getHexString()}`;
-    const group = buildPerson(this.kit, appearanceOf(c, this.style, shirt));
+    const group = buildPerson(this.kit, look);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 28), this.ringMats.selected);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.05;
@@ -60,7 +71,7 @@ export class PeopleLayer {
     icon.visible = false;
     this.scene.add(icon);
     this.group.add(group);
-    view = { group, ring, hit, icon, label: null, labelText: '', iconKey: '', pos: null, heading: 0, phase: (hash(c.id) % 100) / 10 };
+    view = { group, ring, hit, icon, key: lookKey(look), label: null, labelText: '', iconKey: '', pos: null, heading: 0, phase: (hash(c.id) % 100) / 10 };
     this.views.set(c.id, view);
     return view;
   }
@@ -92,13 +103,14 @@ export class PeopleLayer {
    * @param {THREE.Vector3|null} [o.faceTowards]
    * @param {THREE.Vector3|null} [o.appearAt] start here when first shown
    */
-  update(c, { target, pose, heading = null, faceTowards = null, appearAt = null, hidden = false, scale = 1, selected = false, hero = false, emoji = null, t, dt, speed = 5, snapDistance = 25 }) {
-    const view = this.view(c);
+  update(c, { target, pose, heading = null, faceTowards = null, appearAt = null, hidden = false, scale = 1, stage = 'adult', selected = false, hero = false, emoji = null, t, dt, speed = 5, snapDistance = 25, direct = false }) {
+    const view = this.view(c, stage);
     if (!view.pos) view.pos = (appearAt ?? target).clone();
     else if (view.pos.distanceTo(target) > snapDistance) view.pos = target.clone();
     const before = view.pos.clone();
     const walking = pose === 'walk';
-    view.pos.lerp(target, Math.min(1, dt * (walking ? 14 : speed)));
+    if (direct) view.pos.copy(target);
+    else view.pos.lerp(target, Math.min(1, dt * (walking ? 14 : speed)));
     const moved = view.pos.clone().sub(before).setY(0);
     const isMoving = moved.lengthSq() > 1e-5;
     if (isMoving) view.heading = Math.atan2(moved.x, moved.z);

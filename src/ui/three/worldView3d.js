@@ -4,14 +4,21 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from './sky.js';
 import { TEXTURES } from './textures.js';
 import { QUALITY, PostFX, AdaptiveQuality } from './graphics.js';
-import { Kit, styleFor, textSprite, hash, pickBy } from './kit.js';
+import { Kit, styleFor, textSprite, hash, pickBy, bakeStatic } from './kit.js';
 import { BUILDINGS, buildTree } from './buildings.js';
+import { buildExterior } from './architecture.js';
 import { STAGE_SCALE } from './people.js';
 import { PeopleLayer, iconFor } from './personView.js';
 import { InteriorModel } from './interior.js';
 import { Random } from '../../core/random.js';
 import { stageOf } from '../../sim/lifeStages.js';
 import { buildingTypeOf, isIndoors, occupantsOf } from '../../sim/interiors.js';
+import { startRoaming, roamTo, stepInside, enterBuilding } from '../../sim/roaming.js';
+
+const WALK_SPEED = 3.4; // metres per second, town scale
+const RUN_SPEED = 7;
+const INDOOR_SPEED = 2.6;
+const BODY_RADIUS = 0.32;
 
 const MAP_CENTER = 50;
 const SLOTS_PER_RING = 9;
@@ -132,7 +139,8 @@ export class WorldView3D {
     this.buildingGroups = [];
     for (const loc of this.world.locations.values()) {
       const isHome = loc.type === 'home';
-      const modelName = loc.model ?? buildingTypeOf(this.world, loc).model;
+      const type = buildingTypeOf(this.world, loc);
+      const modelName = loc.model ?? type.model;
       const builder = BUILDINGS[modelName] ?? BUILDINGS.generic;
       const g = new THREE.Group();
       const pos = this.toScene(loc.x, loc.y);
@@ -145,7 +153,10 @@ export class WorldView3D {
         local: pos,
         tree: (parent, kind, x, z, s) => buildTree(this.kit, parent, kind, x, z, s),
       };
-      const result = builder(this.kit, g, ctx);
+      // Buildings with an `exterior` are drawn from their floor plan, so the
+      // outside matches the rooms inside; the rest keep a hand-built model.
+      const result = !loc.model && type.exterior ? buildExterior(this.kit, g, type, { ...ctx, name: loc.name, accent: this.world.era.theme?.accent }) : builder(this.kit, g, ctx);
+      bakeStatic(g);
       g.userData.locationId = loc.id;
       this.buildingGroups.push(g);
       const radius = typeof result === 'number' ? result : result.radius;
@@ -153,7 +164,12 @@ export class WorldView3D {
       this.scene.add(g);
 
       // Labels keep a constant on-screen size, so they read at any zoom.
-      this.places.set(loc.id, { loc, pos, radius, rotation: g.rotation.y, count: 0 });
+      this.places.set(loc.id, {
+        loc, pos, radius, rotation: g.rotation.y, count: 0,
+        height: result?.height ?? (isHome ? 4 : 10),
+        footprint: result?.footprint ?? null,
+        door: result?.door ?? null,
+      });
       const place = this.places.get(loc.id);
       place.label = this.placeLabel(loc, 0);
       this.scene.add(place.label);
@@ -344,7 +360,7 @@ export class WorldView3D {
     const living = world.livingCharacters();
     const inside = new Map();
     for (const c of living) {
-      if (c.activity?.phase === 'travel') continue;
+      if (c.activity?.phase === 'travel' || (c.position && !c.position.inside)) continue;
       if (isIndoors(world, c)) {
         inside.set(c.locationId, (inside.get(c.locationId) ?? 0) + 1);
         continue;
@@ -364,9 +380,16 @@ export class WorldView3D {
       let pose = 'idle';
       let hidden = false;
       let faceTowards = null;
+      let direct = false;
 
-      if (activity?.phase === 'travel') {
-        const from = this.standPoint(activity.from, 0);
+      if (c.position && !c.position.inside) {
+        // Walked around by hand: exactly where the player put them.
+        target = this.toScene(c.position.x, c.position.y);
+        pose = this.walkPose(c.id);
+        direct = true;
+      } else if (activity?.phase === 'travel') {
+        const start = activity.fromPosition;
+        const from = start && !start.inside ? this.toScene(start.x, start.y) : this.standPoint(activity.from, 0);
         const to = this.standPoint(activity.destination, 0);
         const done = 1 - (activity.remaining - tickFraction * world.tickMinutes) / activity.travelTotal;
         target = from.lerp(to, Math.max(0, Math.min(1, done)));
@@ -387,7 +410,7 @@ export class WorldView3D {
       }
       const hero = c.controller === 'player';
       this.townPeople.update(c, {
-        target, pose, hidden, scale, faceTowards, t, dt,
+        target, pose, hidden, scale, faceTowards, t, dt, direct, stage: stageOf(world, c),
         selected: c.id === selectedId, hero,
         emoji: activity?.phase === 'perform' ? iconFor(action) : null,
       });
@@ -411,7 +434,8 @@ export class WorldView3D {
     const isHome = loc.type === 'home';
     const text = count ? `${loc.name} · ${count} inside` : loc.name;
     const label = textSprite(text, { size: 40, height: isHome ? 0.017 : 0.026, screen: true });
-    label.position.set(this.places.get(loc.id)?.pos.x ?? 0, isHome ? 6 : 12, this.places.get(loc.id)?.pos.z ?? 0);
+    const place = this.places.get(loc.id);
+    label.position.set(place?.pos.x ?? 0, (place?.height ?? (isHome ? 4 : 10)) + (isHome ? 1.6 : 2.4), place?.pos.z ?? 0);
     label.material.opacity = isHome ? 0.75 : 0.95;
     return label;
   }
@@ -535,7 +559,11 @@ export class WorldView3D {
       let pose = 'idle';
       let heading = null;
       let faceTowards = null;
-      if (seat) {
+      const direct = Boolean(c.position?.inside);
+      if (direct) {
+        target = model.planPoint(c.position.x, c.position.z);
+        pose = this.walkPose(c.id);
+      } else if (seat) {
         target = seat.pos;
         pose = seat.pose === 'walk' ? 'run' : seat.pose;
         heading = seat.heading;
@@ -547,7 +575,7 @@ export class WorldView3D {
       }
       if (action?.target && !seat) faceTowards = people.positionOf(activity.targetId);
       people.update(c, {
-        target, pose, heading, faceTowards, t, dt,
+        target, pose, heading, faceTowards, t, dt, direct, stage: stageOf(world, c),
         appearAt: model.doorPoint(),
         scale: (STAGE_SCALE[stageOf(world, c)] ?? 1) * 0.9,
         selected: c.id === selectedId,
@@ -594,7 +622,8 @@ export class WorldView3D {
     const hiddenInTown = !this.interior && !layer.views.get(id)?.group.visible;
     if (hiddenInTown && followId) return;
     const goal = pos.clone().setY(this.interior ? 0.6 : 0.8);
-    const delta = goal.clone().sub(this.controls.target).multiplyScalar(Math.min(1, dt * 3));
+    const steering = this.steering && performance.now() - this.steering.last < 600;
+    const delta = goal.clone().sub(this.controls.target).multiplyScalar(Math.min(1, dt * (steering ? 9 : 3)));
     this.controls.target.add(delta);
     this.camera.position.add(delta);
     // Ease the zoom in, too, rather than jumping.
@@ -617,6 +646,119 @@ export class WorldView3D {
     const distance = this.camera.position.distanceTo(this.controls.target);
     // Indoors the whole cut-away stays in frame; outdoors, zoom in a little.
     this.zoomGoal = !this.interior && distance > 20 ? 16 : null;
+  }
+
+  // ------------------------------------------------------------------ walking (WASD)
+
+  /** 'walk' / 'run' while the player is moving someone, else standing. */
+  walkPose(id) {
+    const s = this.steering;
+    if (!s || s.id !== id || performance.now() - s.last > 150) return 'idle';
+    return s.run ? 'run' : 'walk';
+  }
+
+  /**
+   * Move a character you control, relative to the camera: forward/right in
+   * -1..1. Starts roaming where they stand, bumps into buildings, walls and
+   * furniture, and walks in and out through front doors.
+   * @returns {boolean} whether they could be moved
+   */
+  steer(id, { forward = 0, right = 0, run = false }, dt) {
+    const { world } = this;
+    const c = world.getCharacter(id);
+    if (!c?.alive || c.controller !== 'player') return false;
+    if (!forward && !right) return true;
+    if (!c.position && !this.beginRoaming(c)) return false;
+
+    const fwd = new THREE.Vector3();
+    this.camera.getWorldDirection(fwd);
+    fwd.y = 0;
+    if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+    fwd.normalize();
+    const side = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const move = fwd.multiplyScalar(forward).add(side.multiplyScalar(right));
+    if (move.lengthSq() > 1) move.normalize();
+    this.steering = { id, run, last: performance.now() };
+    // Walking needs a close camera: ease in if it is zoomed far out.
+    if (!this.interior && this.camera.position.distanceTo(this.controls.target) > 26) this.zoomGoal = 18;
+
+    if (c.position.inside) {
+      const step = move.multiplyScalar((run ? INDOOR_SPEED * 1.7 : INDOOR_SPEED) * dt);
+      const result = stepInside(world, id, step.x, step.z);
+      if (result.outside) this.walkOut(c);
+      return true;
+    }
+    const step = move.multiplyScalar((run ? RUN_SPEED : WALK_SPEED) * dt);
+    const here = this.toScene(c.position.x, c.position.y);
+    const door = this.doorAt(here.clone().add(step), step);
+    if (door) {
+      enterBuilding(world, id, door);
+      return true;
+    }
+    const next = here.clone();
+    if (!this.blockedAt(next.clone().setX(next.x + step.x))) next.x += step.x;
+    if (!this.blockedAt(next.clone().setZ(next.z + step.z))) next.z += step.z;
+    next.x = Math.max(-72, Math.min(72, next.x));
+    next.z = Math.max(-72, Math.min(72, next.z));
+    roamTo(world, id, { x: next.x + MAP_CENTER, y: next.z + MAP_CENTER });
+    return true;
+  }
+
+  /** Start roaming from wherever the character is drawn right now. */
+  beginRoaming(c) {
+    const { world } = this;
+    if (isIndoors(world, c)) {
+      const loc = c.locationId;
+      const view = this.interior?.locationId === loc ? this.interior.people.views.get(c.id) : null;
+      const type = buildingTypeOf(world, world.locations.get(loc));
+      const plan = view?.pos ? view.pos.clone().sub(this.interior.model.offset) : null;
+      const inside = plan ? { x: plan.x, z: plan.z } : { x: type.door.x, z: type.door.z - 0.6 };
+      return startRoaming(world, c.id, { inside: loc, ...inside });
+    }
+    const pos = this.townPeople.positionOf(c.id) ?? this.standPoint(c.locationId, 0);
+    return startRoaming(world, c.id, { x: pos.x + MAP_CENTER, y: pos.z + MAP_CENTER });
+  }
+
+  /** Back out of a front door into town. */
+  walkOut(c) {
+    const place = this.places.get(c.locationId);
+    let pos = place ? this.standPoint(c.locationId, 0) : new THREE.Vector3();
+    if (place?.door) pos = this.localToWorld(place, place.door.x, place.door.z + 1.1);
+    roamTo(this.world, c.id, { x: pos.x + MAP_CENTER, y: pos.z + MAP_CENTER });
+  }
+
+  localToWorld(place, lx, lz) {
+    const r = place.rotation;
+    return new THREE.Vector3(place.pos.x + lx * Math.cos(r) + lz * Math.sin(r), 0, place.pos.z - lx * Math.sin(r) + lz * Math.cos(r));
+  }
+
+  worldToLocal(place, p) {
+    const r = place.rotation;
+    const dx = p.x - place.pos.x;
+    const dz = p.z - place.pos.z;
+    return { x: dx * Math.cos(r) - dz * Math.sin(r), z: dx * Math.sin(r) + dz * Math.cos(r) };
+  }
+
+  /** Is a town point inside a building's walls? */
+  blockedAt(p) {
+    for (const place of this.places.values()) {
+      if (!place.footprint || p.distanceTo(place.pos) > place.radius + 2) continue;
+      const l = this.worldToLocal(place, p);
+      if (place.footprint.some((f) => l.x > f.x0 - BODY_RADIUS && l.x < f.x1 + BODY_RADIUS && l.z > f.z0 - BODY_RADIUS && l.z < f.z1 + BODY_RADIUS)) return true;
+    }
+    return false;
+  }
+
+  /** The building whose front door this step walks into, if any. */
+  doorAt(p, step) {
+    for (const [id, place] of this.places) {
+      if (!place.door || !this.canEnter(id) || p.distanceTo(place.pos) > place.radius + 2) continue;
+      const l = this.worldToLocal(place, p);
+      const s = this.worldToLocal({ ...place, pos: new THREE.Vector3() }, step);
+      const atDoor = Math.abs(l.x - place.door.x) < 0.75 && l.z > place.door.z - 0.2 && l.z < place.door.z + 0.9;
+      if (atDoor && s.z < 0) return id;
+    }
+    return null;
   }
 
   // ------------------------------------------------------------------ input
@@ -695,7 +837,7 @@ export class WorldView3D {
     this.controls.dispose();
     this.scene.traverse((o) => {
       o.geometry?.dispose();
-      if (o.material?.map) o.material.map.dispose();
+      for (const m of [o.material].flat()) m?.map?.dispose?.();
     });
     for (const m of this.kit.materials.values()) m.dispose();
     this.renderer.dispose();

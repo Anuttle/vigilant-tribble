@@ -1,6 +1,7 @@
 import { esc, householdColor } from './format.js';
 import { stageOf } from '../sim/lifeStages.js';
 import { fullName } from '../sim/character.js';
+import { startRoaming, roamTo } from '../sim/roaming.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const GOLDEN_ANGLE = 2.399963;
@@ -47,6 +48,7 @@ export class MapView {
   positionOf(c, slot) {
     const { locations } = this.world;
     const a = c.activity;
+    if (c.position && !c.position.inside) return { x: c.position.x, y: c.position.y };
     if (a?.phase === 'travel') {
       const from = locations.get(a.from);
       const to = locations.get(a.destination);
@@ -66,12 +68,27 @@ export class MapView {
 
   focus() {}
 
+  /** WASD on the 2D map: up is north. Buildings aren't entered here. */
+  steer(id, { forward = 0, right = 0, run = false }, dt) {
+    const c = this.world.getCharacter(id);
+    if (!c?.alive || c.controller !== 'player') return false;
+    if (!forward && !right) return true;
+    if (!c.position || c.position.inside) {
+      const loc = this.world.locations.get(c.locationId) ?? { x: 50, y: 50 };
+      if (!startRoaming(this.world, id, { x: loc.x, y: loc.y + 3 })) return false;
+    }
+    const speed = (run ? 14 : 7) * dt;
+    const len = Math.hypot(forward, right) || 1;
+    roamTo(this.world, id, { x: c.position.x + (right / len) * speed, y: c.position.y - (forward / len) * speed });
+    return true;
+  }
+
   render({ selectedId }) {
     const slots = new Map();
     const seen = new Set();
     for (const c of this.world.livingCharacters()) {
       seen.add(c.id);
-      const key = c.activity?.phase === 'travel' ? null : c.locationId;
+      const key = c.activity?.phase === 'travel' || (c.position && !c.position.inside) ? null : c.locationId;
       const slot = key ? (slots.get(key) ?? 0) : 0;
       if (key) slots.set(key, slot + 1);
       const { x, y } = this.positionOf(c, slot);

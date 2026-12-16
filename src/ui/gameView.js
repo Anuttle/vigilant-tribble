@@ -19,6 +19,9 @@ const PANEL_INTERVAL_MS = 200;
  * Browser front-end for one running game. Reads world state and calls the
  * same public sim APIs (possess / enqueue / release) that tests use.
  */
+/** Keys that walk the controlled character: WASD and the arrow keys. */
+const MOVE_KEYS = { w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right' };
+
 export class GameView {
   constructor(root, game, { onSave, onLoad, onMenu, onQuality, quality = 'auto', create3D = null }) {
     this.quality = quality;
@@ -95,6 +98,10 @@ export class GameView {
 
     this.onClick = (e) => this.handleClick(e);
     this.onKey = (e) => this.handleKey(e);
+    // Movement keys are held, not pressed: track which are down.
+    this.held = new Set();
+    this.onKeyUp = (e) => this.held.delete(e.key === 'Shift' ? 'run' : MOVE_KEYS[e.key.toLowerCase()]);
+    this.onBlur = () => this.held.clear();
     this.root.addEventListener('click', this.onClick);
     // Lists re-render several times a second; selecting on pointerdown means a
     // click can't be lost when the row is replaced between press and release.
@@ -104,6 +111,8 @@ export class GameView {
     };
     this.root.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('keydown', this.onKey);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
     this.onChange = (e) => {
       if (e.target.id === 'qualityPicker') {
         this.quality = e.target.value;
@@ -165,6 +174,8 @@ export class GameView {
     this.root.removeEventListener('pointerdown', this.onPointerDown);
     this.root.removeEventListener('change', this.onChange);
     window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
     this.unsubscribers.forEach((off) => off());
   }
 
@@ -180,6 +191,7 @@ export class GameView {
       }
     }
     const hero = this.world.possessedCharacters()[0];
+    this.steerHero(hero, dt);
     this.worldView.render({
       selectedId: this.selectedId,
       followId: this.follow && hero ? hero.id : null,
@@ -221,7 +233,15 @@ export class GameView {
   }
 
   handleKey(e) {
-    if (e.target.matches('input, textarea')) return;
+    if (e.target.matches('input, textarea, select')) return;
+    const move = MOVE_KEYS[e.key.toLowerCase()];
+    if (move) {
+      if (e.key.startsWith('Arrow')) e.preventDefault();
+      this.held.add(move);
+      if (e.shiftKey) this.held.add('run');
+      return;
+    }
+    if (e.key === 'Shift') this.held.add('run');
     if (e.key === ' ') {
       e.preventDefault();
       this.setSpeed(this.speed === 0 ? this.resumeSpeed ?? 1 : 0);
@@ -231,6 +251,22 @@ export class GameView {
       if (this.modal) this.closeModal();
       else this.command('release');
     }
+  }
+
+  /** WASD / arrow keys walk the character you control (camera-relative). */
+  steerHero(hero, dt) {
+    const h = this.held;
+    const forward = (h.has('up') ? 1 : 0) - (h.has('down') ? 1 : 0);
+    const right = (h.has('right') ? 1 : 0) - (h.has('left') ? 1 : 0);
+    if (!forward && !right) return;
+    if (this.modal || !this.worldView.steer) return;
+    if (!hero) {
+      if (!this.steerHint) this.toast('Take control of someone first (select them, then press P), then walk with WASD.');
+      this.steerHint = true;
+      return;
+    }
+    if (!this.follow) this.follow = true;
+    this.worldView.steer(hero.id, { forward, right, run: h.has('run') }, dt);
   }
 
   command(cmd, data = {}) {
@@ -425,7 +461,7 @@ export class GameView {
     setHTML(
       this.el.banner,
       hero
-        ? `<div class="banner">🎮 You are playing as <strong>${esc(fullName(hero))}</strong> — ${esc(hero.activity?.label ?? 'waiting for your orders')}
+        ? `<div class="banner">🎮 You are playing as <strong>${esc(fullName(hero))}</strong> — ${esc(hero.activity?.label ?? (hero.position ? 'walking around (WASD to move, Shift to run)' : 'waiting for your orders — pick an action, or walk with WASD'))}
            <button data-select="${hero.id}">Show</button><button data-cmd="release">Release (Esc)</button></div>`
         : `<div class="banner idle">Click anyone on the map or in the list, then press <strong>Take control</strong> (or <kbd>P</kbd>) to live their life.</div>`,
     );
@@ -515,7 +551,7 @@ export class GameView {
       return { ...none, top: `<div class="empty"><h2>${esc(world.era.settingName)}, ${formatYear(world.era.startYear)}</h2>
         <p>${esc(world.era.blurb ?? '')}</p>
         <p>Select a person to see their life. Take control of anyone, anytime: they keep their needs, relationships and history; you just make the choices.</p>
-        <ul class="keys"><li><kbd>Space</kbd> pause / resume</li><li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed</li><li><kbd>P</kbd> take control of selected</li><li><kbd>Esc</kbd> release control</li></ul></div>` };
+        <ul class="keys"><li><kbd>Space</kbd> pause / resume</li><li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed</li><li><kbd>P</kbd> take control of selected</li><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk (<kbd>Shift</kbd> runs), through front doors too</li><li><kbd>Esc</kbd> release control</li></ul></div>` };
     }
     if (!c.alive) {
       return { ...none, top: `<h2>${esc(fullName(c))}</h2><p class="muted">Died on day ${c.diedOnDay + 1} (${esc(c.causeOfDeath)}).</p>`, bottom: this.relationshipsHTML(c) + this.memoriesHTML(c) };
