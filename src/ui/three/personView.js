@@ -6,8 +6,8 @@ import { fullName } from '../../sim/character.js';
 
 /** Emoji bubble shown above a character, chosen from the action's tags. */
 const ICONS = [
-  ['romance', '❤️'], ['hygiene', '🛁'], ['food', '🍽️'], ['faith', '🙏'], ['fitness', '💪'],
-  ['art', '🎨'], ['screens', '📱'], ['learning', '📖'], ['conflict', '💢'], ['social', '💬'],
+  ['romance', '❤️'], ['chores', '🧽'], ['gambling', '🎲'], ['hygiene', '🛁'], ['food', '🍽️'], ['faith', '🙏'], ['fitness', '💪'],
+  ['art', '🎨'], ['screens', '📱'], ['learning', '📖'], ['conflict', '💢'], ['play', '🎲'], ['humor', '😂'], ['social', '💬'],
   ['work', '💼'], ['rest', '💤'], ['leisure', '🎈'],
 ];
 

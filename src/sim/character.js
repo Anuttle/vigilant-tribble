@@ -43,6 +43,7 @@ export function createCharacter(world, spec) {
     queue: [],
     position: null,
     memories: [],
+    moodlets: [],
     pregnancy: null,
     starvingMinutes: 0,
     alive: true,

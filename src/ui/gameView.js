@@ -1,10 +1,12 @@
 import { MapView } from './mapView.js';
-import { esc, formatDuration, householdColor, moodEmoji, needColor, CATEGORY_LABELS, setHTML } from './format.js';
-import { NEEDS, NEED_IDS, moodScore, moodLabel } from '../sim/needs.js';
+import { esc, formatDuration, householdColor, needColor, CATEGORY_LABELS, OBJECT_ICONS, setHTML } from './format.js';
+import { NEEDS, NEED_IDS } from '../sim/needs.js';
+import { moodScore, moodLabel, dominantEmotion, activeMoodlets, EMOTIONS } from '../sim/mood.js';
+import { objectActions, objectsAt, resolveObject, isBroken } from '../sim/objects.js';
 import { fullName } from '../sim/character.js';
 import { stageOf, ageLabel } from '../sim/lifeStages.js';
 import { getRelationship, relationshipLabel } from '../sim/relationships.js';
-import { canPerform, actionCost, makeContext } from '../sim/actions/engine.js';
+import { canPerform, actionCost, makeContext, destinationOf } from '../sim/actions/engine.js';
 import { resolveDestination, jobOf } from '../sim/locations.js';
 import { buildingTypeOf, isIndoors, whereLabel } from '../sim/interiors.js';
 import { rankOptions } from '../sim/ai/utility.js';
@@ -134,6 +136,7 @@ export class GameView {
     this.unsubscribers.push(
       bus.on('death', (e) => e.wasPossessed && this.onPossessedDeath(e)),
       bus.on('playerActionRejected', (e) => this.toast(`Can't do that: ${e.reason}`, 'warn')),
+      bus.on('moodlet', (e) => this.onMoodlet(e)),
     );
 
     this.running = true;
@@ -155,7 +158,8 @@ export class GameView {
     this.worldView = null;
     if (this.viewMode === '3d' && this.callbacks.create3D) {
       try {
-        this.worldView = this.callbacks.create3D(host, this.world, { onSelect, onModeChange, quality: this.quality });
+        const onObject = (ref) => this.openObjectMenu(ref);
+        this.worldView = this.callbacks.create3D(host, this.world, { onSelect, onModeChange, onObject, quality: this.quality });
         this.worldView.onQualityChange = () => this.renderPanels(true);
       } catch (err) {
         console.warn('3D view failed, using 2D map:', err);
@@ -206,7 +210,7 @@ export class GameView {
   // ---------------------------------------------------------------------
 
   handleClick(e) {
-    const t = e.target.closest('[data-select],[data-speed],[data-cmd],[data-act],[data-target-for],[data-log],[data-heir],[data-close]');
+    const t = e.target.closest('[data-select],[data-speed],[data-cmd],[data-act],[data-target-for],[data-log],[data-heir],[data-close],[data-objact],[data-obj]');
     if (!t) return;
     const d = t.dataset;
     if (d.close !== undefined) return this.closeModal();
@@ -226,8 +230,15 @@ export class GameView {
     }
     if (d.act) return this.chooseAction(d.act);
     if (d.targetFor) {
+      const object = this.pendingObject;
       this.closeModal();
-      return this.order(d.targetFor, d.target);
+      return this.order(d.targetFor, d.target, object);
+    }
+    if (d.objact) return this.chooseObjectAction(d.objact, JSON.parse(d.ref));
+    if (d.obj) {
+      const [locationId, furnitureId] = d.obj.split('|');
+      const r = t.getBoundingClientRect();
+      return this.openObjectMenu({ locationId, furnitureId: furnitureId || null, x: r.left, y: r.bottom });
     }
     if (d.cmd) return this.command(d.cmd, d);
   }
@@ -247,6 +258,7 @@ export class GameView {
       this.setSpeed(this.speed === 0 ? this.resumeSpeed ?? 1 : 0);
     } else if (['1', '2', '3'].includes(e.key)) this.setSpeed(Number(e.key));
     else if (e.key === 'p' && this.selectedId) this.command('possess');
+    else if (e.key === 'e' || e.key === 'E') this.interactNearby();
     else if (e.key === 'Escape') {
       if (this.modal) this.closeModal();
       else this.command('release');
@@ -366,11 +378,11 @@ export class GameView {
     else this.order(actionId, null);
   }
 
-  order(actionId, targetId) {
+  order(actionId, targetId, object = null) {
     const hero = this.world.possessedCharacters()[0];
     if (!hero) return;
     const now = !hero.activity || this.doNow;
-    const result = enqueue(this.world, hero.id, actionId, targetId, { now });
+    const result = enqueue(this.world, hero.id, actionId, targetId, { now, object });
     if (!result.ok) this.toast(`Queued, but right now: ${result.reason}`, 'warn');
     this.renderPanels(true);
   }
@@ -379,13 +391,13 @@ export class GameView {
   // modals & toasts
   // ---------------------------------------------------------------------
 
-  openTargetPicker(action) {
+  openTargetPicker(action, object = null) {
     const { world } = this;
     const hero = world.possessedCharacters()[0];
     const people = world
       .livingCharacters()
       .filter((c) => c.id !== hero.id)
-      .map((c) => ({ c, rel: getRelationship(hero, c.id), check: canPerform(world, hero, action, c) }))
+      .map((c) => ({ c, rel: getRelationship(hero, c.id), check: canPerform(world, hero, action, c, { object }) }))
       .sort((a, b) => Number(b.check.ok) - Number(a.check.ok) || b.rel.friendship + b.rel.romance - (a.rel.friendship + a.rel.romance));
 
     this.showModal(`
@@ -404,6 +416,108 @@ export class GameView {
           .join('')}
       </div>
       <button class="secondary" data-close>Cancel</button>`);
+    this.pendingObject = object;
+  }
+
+  // ---------------------------------------------------------------------
+  // world objects (click the stove, the TV, the park...)
+  // ---------------------------------------------------------------------
+
+  /** E: use whatever is within reach, or anything at the place you're at. */
+  interactNearby() {
+    const hero = this.world.possessedCharacters()[0];
+    if (!hero) return this.toast('Take control of someone first, then press E next to something to use it.');
+    const outdoors = !buildingTypeOf(this.world, this.world.locations.get(hero.locationId))?.indoor;
+    const ref = this.worldView.nearestObject?.(hero.id) ?? (!hero.position && outdoors ? { locationId: hero.locationId } : null);
+    if (!ref) return this.toast('Nothing within reach. Walk up to something with WASD and press E, or click it.');
+    const r = this.root.querySelector('#worldHost').getBoundingClientRect();
+    this.openObjectMenu({ ...ref, x: r.left + r.width / 2 - 140, y: r.top + r.height / 2 - 120 });
+  }
+
+  /**
+   * Pop up what can be done with an object. `furnitureId` null means "this
+   * whole open-air place" (the park, the riverbank): all its objects.
+   */
+  openObjectMenu({ locationId, furnitureId = null, x = 200, y = 200 }) {
+    const { world } = this;
+    const hero = world.possessedCharacters()[0];
+    const location = world.locations.get(locationId);
+    if (!location) return;
+    const refs = furnitureId ? [{ locationId, furnitureId }] : objectsAt(world, locationId).map((o) => ({ locationId, furnitureId: o.furnitureId }));
+    const seen = new Set();
+    const sections = [];
+    for (const ref of refs) {
+      const found = resolveObject(world, ref);
+      if (!found) continue;
+      const actions = objectActions(world, hero, ref).filter((a) => !seen.has(a.id));
+      actions.forEach((a) => seen.add(a.id));
+      if (!actions.length && !furnitureId) continue;
+      sections.push({ ref, piece: found.piece, room: found.type.roomsById[found.piece.roomId], type: found.type, actions });
+    }
+    const button = (action, ref) => {
+      if (!hero) return `<div class="obj-act unavailable">${esc(action.label)}</div>`;
+      const check = action.target ? this.anyoneFor(hero, action, ref) : canPerform(world, hero, action, null, { object: ref });
+      const ctx = makeContext(world, hero);
+      const cost = actionCost(action, ctx);
+      const dest = world.locations.get(destinationOf(world, hero, action, null, ref));
+      const meta = [typeof action.duration === 'number' ? formatDuration(action.duration) : '', cost ? world.era.formatMoney(cost) : '', action.target ? 'with someone…' : '', dest && dest.id !== hero.locationId ? `go to ${dest.name}` : '']
+        .filter(Boolean)
+        .join(' · ');
+      return `<button class="obj-act ${check.ok ? '' : 'unavailable'}" data-objact="${action.id}" data-ref='${esc(JSON.stringify(ref))}' ${check.ok ? '' : 'disabled'}>
+        ${esc(action.label)}<small>${esc(check.ok ? meta : check.reason)}</small></button>`;
+    };
+    const section = ({ ref, piece, room, type, actions }) => {
+      const broken = isBroken(world, ref.locationId, ref.furnitureId);
+      const where = [type.rooms.length > 1 ? room.label : '', location.name].filter(Boolean).join(' · ');
+      return `<div class="obj-section">
+        <h3>${OBJECT_ICONS[piece.kind] ?? '🧩'} ${esc(capitalize(piece.def.label))}${broken ? ' <span class="broken">⚠️ broken</span>' : ''}</h3>
+        ${furnitureId ? `<div class="muted">${esc(where)}</div>` : ''}
+        <div class="obj-acts">${actions.length ? actions.map((a) => button(a, ref)).join('') : '<p class="muted">Nothing to do here.</p>'}</div>
+      </div>`;
+    };
+    const head = furnitureId ? '' : `<h2>${esc(location.icon ?? '')} ${esc(location.name)}</h2>`;
+    const note = hero ? '' : `<p class="muted">Take control of someone to use this.</p>`;
+    this.showModal(`${head}${note}${sections.map(section).join('') || '<p class="muted">Nothing to do here.</p>'}<button class="secondary" data-close>Close</button>`, {
+      className: 'obj-menu',
+      x,
+      y,
+    });
+  }
+
+  /** Is there anyone this social action could be done with, using this object? */
+  anyoneFor(hero, action, ref) {
+    const { world } = this;
+    // Problems with the object itself are the same whoever you ask.
+    const solo = canPerform(world, hero, { ...action, target: null, available: undefined }, null, { object: ref });
+    if (!solo.ok) return solo;
+    const here = world.livingCharacters().filter((c) => c.id !== hero.id && (c.activity?.phase === 'travel' ? c.activity.destination : c.locationId) === ref.locationId);
+    let reason = null;
+    for (const c of here) {
+      const check = canPerform(world, hero, action, c, { object: ref });
+      if (check.ok) return check;
+      reason ??= check.reason;
+    }
+    return { ok: false, reason: here.length ? reason : 'nobody here to do it with' };
+  }
+
+  chooseObjectAction(actionId, ref) {
+    const action = this.world.era.actionsById[actionId];
+    if (!action) return;
+    if (action.target) return this.openTargetPicker(action, ref);
+    this.closeModal();
+    this.order(actionId, null, ref);
+  }
+
+  /** Feelings that come and go for the person you're playing pop up as toasts. */
+  onMoodlet({ characterId, moodlet }) {
+    const c = this.world.getCharacter(characterId);
+    if (c?.controller !== 'player' || Math.abs(moodlet.value) < 3) return;
+    this.toasted ??= new Map();
+    const now = this.world.clock.minutes;
+    if (now - (this.toasted.get(moodlet.id) ?? -Infinity) < 120) return;
+    this.toasted.set(moodlet.id, now);
+    const emoji = EMOTIONS[moodlet.emotion]?.emoji ?? '';
+    this.toast(`${emoji} ${moodlet.label} (${moodlet.value > 0 ? '+' : ''}${moodlet.value})`, moodlet.value < 0 ? 'warn' : 'mood');
   }
 
   onPossessedDeath({ characterId, heirs }) {
@@ -422,16 +536,26 @@ export class GameView {
       <button class="secondary" data-close>Just watch for a while</button>`);
   }
 
-  showModal(html) {
+  showModal(html, { className = '', x = null, y = null } = {}) {
     this.modal = true;
-    this.el.modal.innerHTML = `<div class="modal-backdrop" data-close></div><div class="modal">${html}</div>`;
+    this.pendingObject = null;
+    this.el.modal.innerHTML = `<div class="modal-backdrop ${className ? 'light' : ''}" data-close></div><div class="modal ${className}">${html}</div>`;
+    if (x != null) {
+      // Pop up next to what was clicked, kept on screen.
+      const box = this.el.modal.querySelector('.modal');
+      const w = box.offsetWidth;
+      const h = box.offsetHeight;
+      box.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, x + 12))}px`;
+      box.style.top = `${Math.max(8, Math.min(window.innerHeight - h - 8, y - 20))}px`;
+    }
     this.el.modal.querySelector('.modal').addEventListener('click', (e) => {
-      if (!e.target.closest('[data-close],[data-heir],[data-target-for]')) e.stopPropagation();
+      if (!e.target.closest('[data-close],[data-heir],[data-target-for],[data-objact]')) e.stopPropagation();
     });
   }
 
   closeModal() {
     this.modal = null;
+    this.pendingObject = null;
     this.el.modal.innerHTML = '';
   }
 
@@ -461,7 +585,7 @@ export class GameView {
     setHTML(
       this.el.banner,
       hero
-        ? `<div class="banner">🎮 You are playing as <strong>${esc(fullName(hero))}</strong> — ${esc(hero.activity?.label ?? (hero.position ? 'walking around (WASD to move, Shift to run)' : 'waiting for your orders — pick an action, or walk with WASD'))}
+        ? `<div class="banner">🎮 You are playing as <strong>${esc(fullName(hero))}</strong> — ${esc(hero.activity?.label ?? (hero.position ? 'walking around (WASD to move, Shift to run, E to use things)' : 'waiting for your orders — pick an action, click an object, or walk with WASD'))}
            <button data-select="${hero.id}">Show</button><button data-cmd="release">Release (Esc)</button></div>`
         : `<div class="banner idle">Click anyone on the map or in the list, then press <strong>Take control</strong> (or <kbd>P</kbd>) to live their life.</div>`,
     );
@@ -533,7 +657,7 @@ export class GameView {
             .map(
               (c) => `<button class="person ${c.id === this.selectedId ? 'selected' : ''}" data-select="${c.id}">
                 <span class="p-name">${c.controller === 'player' ? '🎮 ' : ''}${esc(c.firstName)}</span>
-                <span class="p-meta">${ageLabel(world, c)} ${moodEmoji(moodScore(c))}</span>
+                <span class="p-meta">${ageLabel(world, c)} <span title="${esc(dominantEmotion(c).label)}">${dominantEmotion(c).emoji}</span></span>
                 <span class="p-activity">${esc(c.activity?.label ?? 'idle')}</span>
               </button>`,
             )
@@ -551,7 +675,7 @@ export class GameView {
       return { ...none, top: `<div class="empty"><h2>${esc(world.era.settingName)}, ${formatYear(world.era.startYear)}</h2>
         <p>${esc(world.era.blurb ?? '')}</p>
         <p>Select a person to see their life. Take control of anyone, anytime: they keep their needs, relationships and history; you just make the choices.</p>
-        <ul class="keys"><li><kbd>Space</kbd> pause / resume</li><li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed</li><li><kbd>P</kbd> take control of selected</li><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk (<kbd>Shift</kbd> runs), through front doors too</li><li><kbd>Esc</kbd> release control</li></ul></div>` };
+        <ul class="keys"><li><kbd>Space</kbd> pause / resume</li><li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed</li><li><kbd>P</kbd> take control of selected</li><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk (<kbd>Shift</kbd> runs), through front doors too</li><li><kbd>E</kbd> use what's in front of you (or click any object)</li><li><kbd>Esc</kbd> release control</li></ul></div>` };
     }
     if (!c.alive) {
       return { ...none, top: `<h2>${esc(fullName(c))}</h2><p class="muted">Died on day ${c.diedOnDay + 1} (${esc(c.causeOfDeath)}).</p>`, bottom: this.relationshipsHTML(c) + this.memoriesHTML(c) };
@@ -563,6 +687,7 @@ export class GameView {
     const job = jobOf(world, c);
     const partner = world.getCharacter(c.partnerId);
     const mood = moodScore(c);
+    const emotion = dominantEmotion(c);
     const isHero = c.controller === 'player';
     const activity = c.activity;
     const pct = activity ? Math.round(100 * (1 - activity.remaining / (activity.phase === 'travel' ? activity.travelTotal : activity.duration))) : 0;
@@ -576,7 +701,7 @@ export class GameView {
             ${partner ? ` · ${c.married ? 'Married to' : 'Dating'} <a data-select="${partner.id}">${esc(partner.firstName)}</a>` : ''}
             ${c.pregnancy ? ' · 🤰 Expecting' : ''}</div>
         </div>
-        <div class="mood" title="${moodLabel(mood)}">${moodEmoji(mood)}<small>${moodLabel(mood)}</small></div>
+        <div class="mood" title="Mood ${mood}/100">${emotion.emoji}<small>${esc(emotion.label)}</small><small class="muted">${moodLabel(mood)} mood</small></div>
       </div>
       <div class="chips">${c.traits.map((t) => `<span class="chip">${esc(world.era.traits[t]?.label ?? t)}</span>`).join('')}</div>`;
     const button = isHero
@@ -590,7 +715,8 @@ export class GameView {
         <div class="muted">📍 ${esc(whereLabel(world, c))}</div>
       </div>
       <h3>Needs</h3>
-      <div class="needs">${NEED_IDS.map((id) => `<div class="need"><span>${NEEDS[id].icon} ${NEEDS[id].label}</span><div class="bar"><div style="width:${Math.round(c.needs[id])}%;background:${needColor(c.needs[id])}"></div></div></div>`).join('')}</div>`;
+      <div class="needs">${NEED_IDS.map((id) => `<div class="need"><span>${NEEDS[id].icon} ${NEEDS[id].label}</span><div class="bar"><div style="width:${Math.round(c.needs[id])}%;background:${needColor(c.needs[id])}"></div></div></div>`).join('')}</div>
+      ${this.feelingsHTML(c)}`;
     const bottom = `
       <h3>Skills</h3>
       <div class="skills">${Object.entries(world.era.skills)
@@ -599,6 +725,40 @@ export class GameView {
       ${this.relationshipsHTML(c)}
       ${this.memoriesHTML(c)}`;
     return { head, button, top, bottom, suggest: isHero ? this.suggestHTML(c) : '', controls: isHero ? this.controlsHTML(c) : '' };
+  }
+
+  /** Moodlets: what's making them feel the way they do. */
+  feelingsHTML(c) {
+    const list = activeMoodlets(c);
+    if (!list.length) return '';
+    const now = this.world.clock.minutes;
+    return `<h3>Feelings</h3><div class="moodlets">${list
+      .map((m) => {
+        const left = m.until ? Math.max(0, Math.ceil((m.until - now) / 60)) : null;
+        const emotion = EMOTIONS[m.emotion];
+        return `<div class="moodlet ${m.value > 0 ? 'pos' : 'neg'}" title="${esc(emotion?.label ?? '')}${left != null ? ` · wears off in ${left}h` : ' · from needs'}">
+          <span>${emotion?.emoji ?? ''} ${esc(m.label)}</span><span class="mv">${m.value > 0 ? '+' : ''}${m.value}${left != null ? `<small>${left}h</small>` : ''}</span></div>`;
+      })
+      .join('')}</div>`;
+  }
+
+  /** Things at the hero's current place they can click to use. */
+  objectsHereHTML(c) {
+    const { world } = this;
+    const locationId = c.position?.inside ?? c.locationId;
+    const objects = objectsAt(world, locationId).filter((o) => objectActions(world, c, o).length);
+    if (!objects.length || c.activity?.phase === 'travel') return '';
+    const seen = new Set();
+    const chips = objects
+      .filter((o) => {
+        const key = o.piece.kind;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((o) => `<button class="chip-btn obj ${o.broken ? 'broken' : ''}" data-obj="${locationId}|${o.furnitureId}">${OBJECT_ICONS[o.piece.kind] ?? '🧩'} ${esc(capitalize(o.piece.def.label.replace(/^(the|a|an) /, '')))}${o.broken ? ' ⚠️' : ''}</button>`)
+      .join('');
+    return `<div class="objects-here"><div class="muted">🧩 Use something here (or click it in 3D, or walk up and press <kbd>E</kbd>):</div>${chips}</div>`;
   }
 
   suggestHTML(c) {
@@ -646,6 +806,7 @@ export class GameView {
 
     return `
       <div class="controls">
+        ${this.objectsHereHTML(c)}
         <button class="toggle ${this.doNow ? 'on' : ''}" data-cmd="donow">${this.doNow ? '☑' : '☐'} Do it now (interrupt current activity)</button>
         <button class="toggle ${world.settings.autonomyWhenIdle ? 'on' : ''}" data-cmd="autonomy">${world.settings.autonomyWhenIdle ? '☑' : '☐'} Let ${esc(c.firstName)} act on their own when I give no orders</button>
         ${Object.entries(CATEGORY_LABELS)
@@ -697,4 +858,8 @@ export class GameView {
       .map((e) => `<div class="entry ${e.importance}"><span class="when">Day ${e.day + 1} ${e.time}</span> ${esc(e.text)}</div>`)
       .join('');
   }
+}
+
+function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

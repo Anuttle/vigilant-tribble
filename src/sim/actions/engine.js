@@ -3,6 +3,8 @@ import { adjustSkill, fullName } from '../character.js';
 import { stageOf } from '../lifeStages.js';
 import { resolveDestination, travelMinutes, roundUpToTick, effectiveLocation } from '../locations.js';
 import { assignSpot } from '../interiors.js';
+import { applyMoods, addMoodlet, skillMultiplier } from '../mood.js';
+import { objectFits, workingObject, brokenObjectsAt, maybeBreak, resolveObject } from '../objects.js';
 
 /**
  * The action engine runs *any* action definition, from any era. Actions are
@@ -43,12 +45,12 @@ export function actionCost(action, ctx) {
  * Can `actor` do `action` (with `target`) right now?
  * @returns {{ok: true} | {ok: false, reason: string}}
  */
-export function canPerform(world, actor, action, target = null, { internal = false } = {}) {
+export function canPerform(world, actor, action, target = null, { internal = false, object = null } = {}) {
   if (!actor.alive) return no('is no longer alive');
   if (!action) return no('unknown action');
   if (action.selectable === false && !internal) return no('cannot be chosen');
   const ctx = makeContext(world, actor, target);
-  if (!action.stages.includes(ctx.stage)) return no(`not for a ${ctx.stage}`);
+  if (!action.stages.includes(ctx.stage)) return no(`not for ${article(ctx.stage)} ${ctx.stage}`);
   if (action.hours && !world.clock.isWithin(action.hours)) {
     return no(`only between ${action.hours[0]}:00 and ${action.hours[1] % 24}:00`);
   }
@@ -60,19 +62,33 @@ export function canPerform(world, actor, action, target = null, { internal = fal
     if (!target) return no('needs someone to do it with');
     if (target.id === actor.id) return no('cannot target yourself');
     if (!target.alive) return no(`${target.firstName} has passed away`);
-    if (!action.targetStages.includes(stageOf(world, target))) return no(`not with a ${stageOf(world, target)}`);
+    if (!action.targetStages.includes(stageOf(world, target))) return no(`not with ${article(stageOf(world, target))} ${stageOf(world, target)}`);
   }
 
   if (action.available) {
     const result = action.available(ctx);
     if (result !== true && result !== undefined) return no(typeof result === 'string' ? result : 'not possible right now');
   }
-  const destination = resolveDestination(world, actor, action, target);
+  const destination = destinationOf(world, actor, action, target, object);
   if (destination == null) return no('nowhere to do that');
-  if (action.target && !action.remote && action.where !== 'target' && effectiveLocation(target) !== destination) {
+  if (object) {
+    const fits = objectFits(world, actor, action, object);
+    if (fits !== true) return no(fits);
+  } else if (action.repairs) {
+    if (!brokenObjectsAt(world, destination, action.objects).length) return no('nothing needs fixing');
+  } else if (action.objects && !workingObject(world, destination, action.objects)) {
+    const kind = world.era.buildings.furniture[action.objects[0]]?.label ?? action.objects[0];
+    return no(`needs ${kind}${brokenObjectsAt(world, destination, action.objects).length ? ' (it’s broken)' : ''}`);
+  }
+  if (action.target && !action.remote && (action.where !== 'target' || object) && effectiveLocation(target) !== destination) {
     return no(`${target.firstName} isn't there`);
   }
   return { ok: true };
+}
+
+/** Where an action happens: at the chosen object, or wherever `where` says. */
+export function destinationOf(world, actor, action, target, object = null) {
+  return object ? object.locationId : resolveDestination(world, actor, action, target);
 }
 
 function no(reason) {
@@ -88,8 +104,14 @@ export function startActivity(world, actor, action, target = null, opts = {}) {
   const check = canPerform(world, actor, action, target, opts);
   if (!check.ok) return check;
 
-  const destination = resolveDestination(world, actor, action, target);
+  const destination = destinationOf(world, actor, action, target, opts.object);
   const travel = travelMinutes(world, actor.locationId, destination);
+  // Fixing things: go to whatever is broken there.
+  let object = opts.object ?? null;
+  if (action.repairs && !object) {
+    const broken = brokenObjectsAt(world, destination, action.objects)[0];
+    if (broken) object = { locationId: broken.locationId, furnitureId: broken.furnitureId };
+  }
   const ctx = makeContext(world, actor, target, { travelMinutes: travel });
   const rawDuration = typeof action.duration === 'function' ? action.duration(ctx) : action.duration;
   const duration = roundUpToTick(world, rawDuration);
@@ -116,6 +138,7 @@ export function startActivity(world, actor, action, target = null, opts = {}) {
     remaining: travel > 0 ? travel : duration,
     progress: {},
     spot: null,
+    object,
     fromPosition,
   };
   if (travel === 0) beginPerforming(world, actor, action, target, ctx);
@@ -125,7 +148,7 @@ export function startActivity(world, actor, action, target = null, opts = {}) {
 
 /** Arrived (or already there): claim a spot inside, then run onStart. */
 function beginPerforming(world, actor, action, target, ctx) {
-  actor.activity.spot = assignSpot(world, actor, action, target);
+  actor.activity.spot = assignSpot(world, actor, action, target, actor.activity.object?.furnitureId ?? null);
   action.onStart?.(ctx);
 }
 
@@ -167,7 +190,7 @@ export function progressActivity(world, actor, minutes) {
   }
 
   // perform
-  const ctx = makeContext(world, actor, target);
+  const ctx = makeContext(world, actor, target, { object: activity.object });
   const keepGoing = action.target && !target?.alive ? `${target?.firstName ?? 'they'} passed away` : action.continueWhile?.(ctx) ?? true;
   if (keepGoing !== true) {
     cancelActivity(world, actor, typeof keepGoing === 'string' ? keepGoing : 'it was no longer possible');
@@ -175,17 +198,102 @@ export function progressActivity(world, actor, minutes) {
   }
   const fraction = Math.min(minutes, activity.remaining) / activity.duration;
   applyNeedDeltas(actor, resolveNeeds(action, ctx), fraction);
-  for (const [skill, gain] of Object.entries(action.skills ?? {})) adjustSkill(actor, skill, gain * fraction);
+  for (const [skill, gain] of Object.entries(action.skills ?? {})) adjustSkill(actor, skill, gain * fraction * skillMultiplier(actor, skill));
   action.onProgress?.(ctx, minutes);
   activity.remaining -= minutes;
 
-  if (activity.remaining <= 0) {
-    const result = action.complete?.(ctx);
-    actor.activity = null;
-    actor.lastActionId = action.id;
-    if (typeof result === 'string') ctx.log(result);
-    else if (result?.text) ctx.log(result.text, result);
-    else if (actor.controller === 'player') ctx.log(`${actor.firstName} finished: ${activityLabel(world, action, target)}.`);
-    world.bus.emit('activityCompleted', { characterId: actor.id, actionId: action.id });
+  if (activity.remaining <= 0) finishActivity(world, actor, action, target, ctx);
+}
+
+/**
+ * Done: run the action's own completion, roll for an outcome, then the
+ * feelings it leaves behind, how the character's traits took it, and wear
+ * and tear on whatever they used.
+ */
+function finishActivity(world, actor, action, target, ctx) {
+  const activity = actor.activity;
+  let result = action.complete?.(ctx);
+  const outcome = rollOutcome(action, ctx);
+  if (outcome) {
+    const applied = outcome.apply?.(ctx);
+    const text = typeof outcome.text === 'function' ? outcome.text(ctx) : outcome.text;
+    result = applied ?? text ?? result;
+    applyMoods(world, actor, outcome.mood, ctx);
+    if (target) applyMoods(world, target, outcome.targetMood, ctx);
+    for (const other of outcome.shared ? sharers(world, actor) : []) applyMoods(world, other, outcome.shared, ctx);
+  } else if (!action.target) {
+    applyMoods(world, actor, action.mood, ctx);
+    for (const other of action.shared ? sharers(world, actor) : []) applyMoods(world, other, action.shared, ctx);
   }
+  traitReaction(world, actor, action);
+  const broke = wearAndTear(world, actor, action, activity);
+
+  actor.activity = null;
+  actor.lastActionId = action.id;
+  if (typeof result === 'string') ctx.log(result);
+  else if (result?.text) ctx.log(result.text, result);
+  else if (actor.controller === 'player') ctx.log(`${actor.firstName} finished: ${activityLabel(world, action, target)}.`);
+  if (broke) {
+    addMoodlet(world, actor, { label: `${capitalize(broke.def.label)} broke!`, emotion: 'tense', value: -6, hours: 4 });
+    ctx.log(`💥 ${capitalize(broke.def.label)} broke while ${actor.firstName} was using it.`, { importance: actor.controller === 'player' ? 'major' : 'minor', kind: 'object' });
+  }
+  world.bus.emit('activityCompleted', { characterId: actor.id, actionId: action.id });
+}
+
+function rollOutcome(action, ctx) {
+  for (const outcome of action.outcomes ?? []) {
+    const p = typeof outcome.chance === 'function' ? outcome.chance(ctx) : outcome.chance ?? 1;
+    if (ctx.rng.chance(Math.max(0, Math.min(1, p)))) return outcome;
+  }
+  return null;
+}
+
+/** Household members in the same place (they smell the cookies too). */
+function sharers(world, actor) {
+  return world.charactersAt(actor.locationId).filter((c) => c.id !== actor.id && c.householdId === actor.householdId);
+}
+
+/** Traits colour how an activity felt: bookworms love reading, slobs hate showers. */
+function traitReaction(world, actor, action) {
+  if (action.selectable === false || action.id === 'wait') return;
+  let best = null;
+  for (const id of actor.traits) {
+    const trait = world.era.traits[id];
+    for (const tag of action.tags) {
+      const v = trait?.affinity?.[tag];
+      if (v && (!best || Math.abs(v) > Math.abs(best.v))) best = { id, trait, v };
+    }
+  }
+  if (!best) return;
+  if (best.v >= 8) {
+    addMoodlet(world, actor, { id: `trait-${best.id}-joy`, label: `Loved that (${best.trait.label})`, emotion: best.trait.emotion ?? 'happy', value: 5, hours: 3 });
+  } else if (best.v <= -6) {
+    addMoodlet(world, actor, { id: `trait-${best.id}-dislike`, label: `Hated that (${best.trait.label})`, emotion: 'tense', value: -5, hours: 3 });
+  }
+}
+
+/** The object an activity actually used (the TV, not the sofa in front of it). */
+function usedObject(world, actor, action, activity) {
+  if (activity?.object) return activity.object;
+  if (action.objects) {
+    const o = workingObject(world, actor.locationId, action.objects);
+    if (o) return { locationId: o.locationId, furnitureId: o.furnitureId };
+  }
+  const id = activity?.spot?.furnitureId;
+  return id ? { locationId: actor.locationId, furnitureId: id } : null;
+}
+
+function wearAndTear(world, actor, action, activity) {
+  if (action.repairs) return null;
+  const ref = usedObject(world, actor, action, activity);
+  if (!ref || !resolveObject(world, ref)) return null;
+  return maybeBreak(world, actor, ref.locationId, ref.furnitureId);
+}
+
+function article(word) {
+  return /^[aeiou]/i.test(word) ? 'an' : 'a';
+}
+
+function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

@@ -23,18 +23,22 @@
  *   uses      action ids or action tags this piece serves (ids score higher)
  *   fallback  uses that only apply when nothing better is free
  *   stages    only these life stages may use it (e.g. cribs)
+ *   comfort   -2..2: how good it is to sleep or sit on (moods after sleeping)
+ *   breakable wears out with use at home and then needs repairing
+ *   breakChance  per use (default 0.015)
+ *   useVia    kinds used to sit while using this (a TV is watched from the sofa)
  */
 export const FURNITURE = {
   // ---- sleeping
-  bed: { label: 'the bed', size: [1.8, 2.1], height: 0.5, seats: 2, layout: 'on', pose: 'lie', uses: ['sleep', 'nap', 'passOut', 'tryForBaby'] },
-  singleBed: { label: 'a bed', size: [1, 2], height: 0.45, seats: 1, layout: 'on', pose: 'lie', uses: ['sleep', 'nap', 'passOut'] },
-  crib: { label: 'the crib', size: [0.8, 1.2], height: 0.6, seats: 1, layout: 'on', pose: 'lie', uses: ['sleep', 'nap', 'passOut'], stages: ['baby'] },
+  bed: { label: 'the bed', size: [1.8, 2.1], height: 0.5, seats: 2, layout: 'on', pose: 'lie', uses: ['sleep', 'nap', 'passOut', 'tryForBaby'] , comfort: 2 },
+  singleBed: { label: 'a bed', size: [1, 2], height: 0.45, seats: 1, layout: 'on', pose: 'lie', uses: ['sleep', 'nap', 'passOut'] , comfort: 1 },
+  crib: { label: 'the crib', size: [0.8, 1.2], height: 0.6, seats: 1, layout: 'on', pose: 'lie', uses: ['sleep', 'nap', 'passOut'], stages: ['baby'] , comfort: 1 },
   pallet: { label: 'a straw pallet', size: [1.8, 2], height: 0.12, seats: 2, layout: 'on', pose: 'lie', uses: ['sleep', 'nap', 'passOut'], fallback: ['sleep'] },
   hospitalBed: { label: 'a hospital bed', size: [1, 2.1], height: 0.6, seats: 1, layout: 'on', pose: 'lie', uses: ['passOut'] },
 
   // ---- kitchen & dining
-  stove: { label: 'the stove', size: [1.2, 0.7], height: 0.9, seats: 1, layout: 'front', pose: 'work', uses: ['cook', 'cookingVideo'] },
-  fridge: { label: 'the fridge', size: [0.8, 0.7], height: 1.9, seats: 1, layout: 'front', pose: 'stand', uses: ['snack'] },
+  stove: { label: 'the stove', size: [1.2, 0.7], height: 0.9, seats: 1, layout: 'front', pose: 'work', uses: ['cook', 'cookingVideo'] , breakable: true },
+  fridge: { label: 'the fridge', size: [0.8, 0.7], height: 1.9, seats: 1, layout: 'front', pose: 'stand', uses: ['snack'] , breakable: true },
   counter: { label: 'the counter', size: [1.8, 0.7], height: 0.9, seats: 1, layout: 'front', pose: 'work', uses: ['sandwich', 'beFed'] },
   hearth: { label: 'the hearth', size: [1.8, 0.9], height: 0.5, seats: 3, layout: 'front', pose: 'sit', seatY: 0.25, uses: ['pottage', 'stories', 'nap', 'lute', 'beFed', 'social'] },
   diningTable: { label: 'the table', size: [1.6, 0.9], height: 0.78, seats: 4, layout: 'around', pose: 'sit', chairs: true, uses: ['food', 'homework', 'letters', 'findJob', 'social', 'beFed'] },
@@ -44,24 +48,24 @@ export const FURNITURE = {
   booth: { label: 'a booth', size: [1.6, 1.4], height: 0.75, seats: 4, layout: 'around', pose: 'sit', chairs: true, uses: ['drinks', 'food', 'social', 'nightlife'] },
 
   // ---- living
-  sofa: { label: 'the sofa', size: [2.2, 0.9], height: 0.45, seats: 3, layout: 'row', pose: 'sit', uses: ['stream', 'videoGames', 'screens', 'phone', 'social', 'videoCall', 'meme', 'read'], fallback: ['nap', 'sleep'] },
+  sofa: { label: 'the sofa', size: [2.2, 0.9], height: 0.45, seats: 3, layout: 'row', pose: 'sit', uses: ['stream', 'videoGames', 'screens', 'phone', 'social', 'videoCall', 'meme', 'read'], fallback: ['nap', 'sleep'] , comfort: -1 },
   armchair: { label: 'the armchair', size: [0.9, 0.9], height: 0.45, seats: 1, layout: 'row', pose: 'sit', uses: ['read', 'reading', 'stories', 'phone', 'lute'] },
-  tv: { label: 'the TV', size: [1.6, 0.4], height: 1.2, seats: 0, layout: 'front', uses: [] },
+  tv: { label: 'the TV', size: [1.6, 0.4], height: 1.2, seats: 0, layout: 'front', uses: [] , breakable: true, useVia: ['sofa', 'armchair'] },
   desk: { label: 'the desk', size: [1.1, 0.6], height: 0.75, seats: 1, layout: 'front', pose: 'sit', chairs: true, uses: ['homework', 'onlineCourse', 'study', 'findJob', 'makeMusic', 'learning', 'letters'] },
   easel: { label: 'the easel', size: [0.8, 0.5], height: 1.6, seats: 1, layout: 'front', pose: 'work', uses: ['paint', 'art'] },
   playmat: { label: 'the play mat', size: [1.6, 1.6], height: 0.02, seats: 3, layout: 'spread', pose: 'sit', seatY: 0.05, uses: ['babyPlay', 'babble', 'play'] },
-  bench: { label: 'a bench', size: [1.8, 0.5], height: 0.45, seats: 3, layout: 'row', pose: 'sit', uses: ['social', 'stories', 'read', 'phone', 'lute', 'nap'] },
+  bench: { label: 'a bench', size: [1.8, 0.5], height: 0.45, seats: 3, layout: 'row', pose: 'sit', uses: ['social', 'stories', 'read', 'phone', 'lute', 'nap'] , comfort: -1 },
   shrine: { label: 'the shrine', size: [0.8, 0.4], height: 1.1, seats: 1, layout: 'front', pose: 'stand', uses: ['pray', 'faith'] },
-  spinningWheel: { label: 'the spinning wheel', size: [0.9, 0.7], height: 0.9, seats: 1, layout: 'front', pose: 'sit', chairs: true, uses: ['chores'] },
-  wardrobe: { label: 'the wardrobe', size: [1.2, 0.6], height: 2, seats: 0, layout: 'front', uses: [] },
-  chest: { label: 'a chest', size: [1, 0.5], height: 0.5, seats: 0, layout: 'front', uses: [] },
-  hayPile: { label: 'the hay', size: [2, 1.6], height: 0.6, seats: 2, layout: 'on', pose: 'lie', uses: ['nap'], fallback: ['sleep', 'passOut'] },
-  trough: { label: 'the trough', size: [2, 0.5], height: 0.5, seats: 0, layout: 'front', uses: [] },
+  spinningWheel: { label: 'the spinning wheel', size: [0.9, 0.7], height: 0.9, seats: 1, layout: 'front', pose: 'sit', chairs: true, uses: ['chores'] , breakable: true },
+  wardrobe: { label: 'the wardrobe', size: [1.2, 0.6], height: 2, seats: 1, pose: 'stand', layout: 'front', uses: [] },
+  chest: { label: 'a chest', size: [1, 0.5], height: 0.5, seats: 1, pose: 'work', layout: 'front', uses: [] },
+  hayPile: { label: 'the hay', size: [2, 1.6], height: 0.6, seats: 2, layout: 'on', pose: 'lie', uses: ['nap'], fallback: ['sleep', 'passOut'] , comfort: -1 },
+  trough: { label: 'the trough', size: [2, 0.5], height: 0.5, seats: 1, pose: 'work', layout: 'front', uses: [] },
 
   // ---- washing
-  shower: { label: 'the shower', size: [1, 1], height: 2.1, seats: 1, layout: 'on', pose: 'stand', uses: ['shower'] },
-  bathtub: { label: 'the bathtub', size: [1.6, 0.8], height: 0.55, seats: 1, layout: 'on', pose: 'bathe', uses: ['bath', 'bathed'] },
-  toilet: { label: 'the toilet', size: [0.5, 0.7], height: 0.45, seats: 0, layout: 'front', uses: [] },
+  shower: { label: 'the shower', size: [1, 1], height: 2.1, seats: 1, layout: 'on', pose: 'stand', uses: ['shower'] , breakable: true },
+  bathtub: { label: 'the bathtub', size: [1.6, 0.8], height: 0.55, seats: 1, layout: 'on', pose: 'bathe', uses: ['bath', 'bathed'] , breakable: true, breakChance: 0.01 },
+  toilet: { label: 'the toilet', size: [0.5, 0.7], height: 0.45, seats: 1, pose: 'work', layout: 'front', uses: [] , breakable: true, breakChance: 0.01 },
   basin: { label: 'the wash basin', size: [0.7, 0.5], height: 0.85, seats: 1, layout: 'front', pose: 'work', uses: ['basin', 'hygiene', 'bathed'] },
 
   // ---- work stations (staff seats sit behind, customers in front)

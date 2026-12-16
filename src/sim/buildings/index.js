@@ -121,10 +121,13 @@ function seatLayout(piece, room) {
   const sin = Math.sin(angle);
   const cx = room.x + piece.x;
   const cz = room.z + piece.z;
+  // Keep seats inside the room (a chest against the front wall is used from the side).
+  const m = 0.3;
+  const clamp = (v, lo, hi) => Math.max(lo + m, Math.min(hi - m, v));
   return local.map((s) => ({
     ...s,
-    x: cx + s.x * cos + s.z * sin,
-    z: cz - s.x * sin + s.z * cos,
+    x: clamp(cx + s.x * cos + s.z * sin, room.x, room.x + room.w),
+    z: clamp(cz - s.x * sin + s.z * cos, room.z, room.z + room.d),
     heading: s.heading + angle,
   }));
 }

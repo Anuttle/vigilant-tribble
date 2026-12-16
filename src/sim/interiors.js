@@ -1,6 +1,7 @@
 import { hashString } from '../core/random.js';
 import { stageOf } from './lifeStages.js';
 import { jobOf } from './locations.js';
+import { suitability, isBroken } from './objectState.js';
 
 /**
  * Inside buildings. Every location is an instance of a building type
@@ -32,18 +33,6 @@ export function isIndoors(world, c) {
 /** Living characters present at a location (travellers are on the road). */
 export function occupantsOf(world, locationId) {
   return world.livingCharacters().filter((c) => c.locationId === locationId && c.activity?.phase !== 'travel');
-}
-
-const GENERIC_TAGS = new Set(['leisure', 'needs', 'solo', 'rest', 'skill']);
-
-/** How well a furniture piece suits an action (0 = not at all). */
-function suitability(def, action) {
-  let score = 0;
-  if (def.uses.includes(action.id)) score = 6;
-  else if (action.tags.some((t) => !GENERIC_TAGS.has(t) && def.uses.includes(t))) score = 3;
-  else if (def.uses.includes(action.category)) score = 1;
-  else if (def.fallback?.includes(action.id) || action.tags.some((t) => def.fallback?.includes(t))) score = 0.5;
-  return score;
 }
 
 /** Seats already taken at a location: "furnitureId#seat" keys, plus who is on each piece. */
@@ -83,11 +72,28 @@ function freeSeat(piece, taken, { staff }) {
  * Choose where `actor` does `action` at their current location.
  * @returns {{roomId: string, furnitureId: string|null, seat: number|null}|null}
  */
-export function assignSpot(world, actor, action, target = null) {
+export function assignSpot(world, actor, action, target = null, pinnedId = null) {
   const location = world.locations.get(actor.locationId);
   const type = buildingTypeOf(world, location);
   if (!type || !action) return null;
   const taken = takenSeats(world, location.id, actor);
+
+  // The player picked this very object: use it (or what it's used from, like
+  // the sofa in front of a TV), else stand beside it.
+  const pinned = pinnedId ? type.furnitureById[pinnedId] : null;
+  if (pinned) {
+    const seat = freeSeat(pinned, taken, { staff: false });
+    if (seat != null) return { roomId: pinned.roomId, furnitureId: pinned.id, seat };
+    const room = type.roomsById[pinned.roomId];
+    for (const kind of pinned.def.useVia ?? []) {
+      for (const piece of room.furniture) {
+        if (piece.kind !== kind) continue;
+        const s = freeSeat(piece, taken, { staff: false });
+        if (s != null) return { roomId: piece.roomId, furnitureId: piece.id, seat: s };
+      }
+    }
+    return { roomId: pinned.roomId, furnitureId: null, seat: null, near: pinned.id };
+  }
   const stage = stageOf(world, actor);
   const isWork = action.category === 'work' && action.where === 'work';
   const station = isWork ? jobOf(world, actor)?.station : null;
@@ -111,7 +117,8 @@ export function assignSpot(world, actor, action, target = null) {
         score = piece.kind === station ? 10 : 2;
       } else {
         if (def.stages && !def.stages.includes(stage)) continue;
-        score = suitability(def, action);
+        if (isBroken(world, location.id, piece.id)) continue;
+        score = suitability(piece, action);
         if (!score) continue;
         if (def.stages) score += 4;
         if (theirs && room.id === theirs.roomId) score += 2;
@@ -134,7 +141,7 @@ export function assignSpot(world, actor, action, target = null) {
 
 function roomForAction(type, action, station) {
   for (const room of type.rooms) {
-    if (room.furniture.some((p) => (station && p.kind === station) || suitability(p.def, action) >= 3)) return room.id;
+    if (room.furniture.some((p) => (station && p.kind === station) || suitability(p, action) >= 3)) return room.id;
   }
   return null;
 }

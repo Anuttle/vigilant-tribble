@@ -114,6 +114,7 @@ export function validateEra(era) {
   for (const a of era.actions) {
     if (!special.has(a.where) && !tags.has(a.where)) problems.push(`action "${a.id}" needs a location tagged "${a.where}"`);
     for (const skill of Object.keys(a.skills ?? {})) if (!(skill in era.skills)) problems.push(`action "${a.id}" uses unknown skill "${skill}"`);
+    for (const kind of a.objects ?? []) if (!era.buildings.furniture[kind]) problems.push(`action "${a.id}" uses unknown object "${kind}"`);
   }
   // Basic groceries are part of household upkeep: nobody should starve just
   // because they're broke. Require a free meal every non-baby can make.

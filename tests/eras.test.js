@@ -4,7 +4,7 @@ import { ERAS } from '../src/eras/index.js';
 import { defineEra } from '../src/eras/defineEra.js';
 import { modern } from '../src/eras/modern/index.js';
 import { createGame } from '../src/game.js';
-import { moodScore } from '../src/sim/needs.js';
+import { moodScore } from '../src/sim/mood.js';
 
 for (const era of ERAS) {
   test(`${era.id}: a world survives 60 simulated days in good shape`, () => {

@@ -31,6 +31,17 @@ export function moodEmoji(score) {
   return '😄';
 }
 
+/** Header icons for object menus, by furniture kind (falls back to 🧩). */
+export const OBJECT_ICONS = {
+  bed: '🛏️', singleBed: '🛏️', crib: '🧸', pallet: '🛏️', hayPile: '🌾', stove: '🍳', fridge: '🧊', counter: '🥪',
+  hearth: '🔥', diningTable: '🍽️', cafeTable: '☕', tavernTable: '🍺', longTable: '🍽️', booth: '🍸', sofa: '🛋️',
+  armchair: '💺', tv: '📺', desk: '💻', easel: '🎨', playmat: '🧸', bench: '🪑', shrine: '🕯️', spinningWheel: '🧶',
+  wardrobe: '👔', chest: '🧰', trough: '🐄', shower: '🚿', bathtub: '🛁', toilet: '🚽', basin: '🫧',
+  serviceCounter: '🛎️', barCounter: '🍹', checkout: '🛒', stall: '🧺', shelf: '🛒', bookshelf: '📚',
+  readingTable: '📖', waitingChairs: '🪑', conferenceTable: '🗂️', pew: '⛪', treadmill: '🏃', weightBench: '🏋️',
+  exerciseMat: '🧘', danceFloor: '💃', clearing: '🍄', shallows: '🎣', lawn: '🌳', playground: '🛝',
+};
+
 export function needColor(value) {
   if (value < 20) return '#ef5350';
   if (value < 45) return '#ffb74d';

@@ -106,19 +106,25 @@ export class InteriorModel {
 
   buildFurniture() {
     const k = this.kit;
+    /** Furniture groups the pointer can pick (userData.furnitureId). */
+    this.pickables = [];
     for (const room of this.type.rooms) {
       for (const piece of room.furniture) {
         const g = buildFurniture(k, piece, this.palette);
         g.position.copy(this.at(room.x + piece.x, 0, room.z + piece.z));
         g.rotation.y = (piece.rot % 4) * (Math.PI / 2);
+        g.userData.furnitureId = piece.id;
         this.group.add(g);
+        this.pickables.push(g);
         if (piece.def.chairs) {
           piece.seats.forEach((seat) => {
             if (seat.pose !== 'sit') return;
             const chair = buildChair(k, this.palette, seat.y || 0.45);
             chair.position.copy(this.at(seat.x, 0, seat.z));
             chair.rotation.y = seat.heading;
+            chair.userData.furnitureId = piece.id;
             this.group.add(chair);
+            this.pickables.push(chair);
           });
         }
       }
@@ -185,6 +191,35 @@ export class InteriorModel {
     const s = piece?.seats[seat];
     if (!s) return null;
     return { pos: this.at(s.x, s.y, s.z), heading: s.heading, pose: s.pose };
+  }
+
+  /** The furniture piece under a ray, if any. */
+  pickFurniture(ray) {
+    const hit = ray.intersectObjects(this.pickables, true)[0];
+    let o = hit?.object;
+    while (o && !o.userData.furnitureId) o = o.parent;
+    return o?.userData.furnitureId ?? null;
+  }
+
+  /** Centre of a piece in scene space, at its top. */
+  piecePoint(furnitureId) {
+    const piece = this.type.furnitureById[furnitureId];
+    if (!piece) return null;
+    const room = this.type.roomsById[piece.roomId];
+    return this.at(room.x + piece.x, piece.def.height, room.z + piece.z);
+  }
+
+  /** Standing beside a piece (in front of it), facing it. */
+  nearPoint(furnitureId) {
+    const piece = this.type.furnitureById[furnitureId];
+    if (!piece) return null;
+    const room = this.type.roomsById[piece.roomId];
+    const angle = (piece.rot % 4) * (Math.PI / 2);
+    const reach = piece.def.size[1] / 2 + 0.5;
+    const clamp = (v, lo, hi) => Math.max(lo + 0.3, Math.min(hi - 0.3, v));
+    const x = clamp(room.x + piece.x + Math.sin(angle) * reach, room.x, room.x + room.w);
+    const z = clamp(room.z + piece.z + Math.cos(angle) * reach, room.z, room.z + room.d);
+    return { pos: this.at(x, 0, z), heading: angle + Math.PI };
   }
 
   /** A stable standing spot inside a room for a given key (character id). */

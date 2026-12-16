@@ -24,8 +24,9 @@ export const playerController = {
       const order = character.queue.shift();
       const action = world.era.actionsById[order.actionId];
       const target = world.getCharacter(order.targetId) ?? null;
-      const check = canPerform(world, character, action, target);
-      if (check.ok) return { action, target };
+      const object = order.object ?? null;
+      const check = canPerform(world, character, action, target, { object });
+      if (check.ok) return { action, target, object };
       world.record(`${character.firstName} couldn't "${action?.label ?? order.actionId}": ${check.reason}.`, {
         characters: [character.id],
         kind: 'rejected',
@@ -66,21 +67,22 @@ export function release(world, characterId) {
 
 /**
  * Queue an action for a possessed character.
- * @param {{now?: boolean}} [opts]  now: interrupt the current activity
+ * @param {{now?: boolean, object?: {locationId, furnitureId}}} [opts]
+ *   now: interrupt the current activity; object: do it with this world object
  * @returns {{ok: boolean, reason?: string}} whether it is possible right now
  */
-export function enqueue(world, characterId, actionId, targetId = null, { now = false } = {}) {
+export function enqueue(world, characterId, actionId, targetId = null, { now = false, object = null } = {}) {
   const character = world.getCharacter(characterId);
   const action = world.era.actionsById[actionId];
   if (!character || !action) return { ok: false, reason: 'unknown character or action' };
-  const order = { actionId, targetId };
+  const order = { actionId, targetId, object };
   if (now) {
     character.queue.unshift(order);
     cancelActivity(world, character);
   } else {
     character.queue.push(order);
   }
-  return canPerform(world, character, action, world.getCharacter(targetId) ?? null);
+  return canPerform(world, character, action, world.getCharacter(targetId) ?? null, { object });
 }
 
 export function removeFromQueue(world, characterId, index) {

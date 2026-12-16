@@ -8,6 +8,8 @@ The town is a **3D world**. Low-poly characters walk between buildings, wave the
 
 **Walk your character around with WASD.** While you control someone, the keys move them through town relative to the camera (<kbd>Shift</kbd> to run). They bump into buildings, walk in through front doors, move between rooms without passing through walls or furniture, and walk back out. Choosing an action hands them back to the simulation, starting from wherever you left them.
 
+**Click anything to use it, and everything you do changes how you feel.** Click the TV, the stove, the bed or the park while you control someone (or walk up to it and press <kbd>E</kbd>) and a menu shows what you can do with it: watch a comedy or the news, cook or bake cookies, take a long hot shower or a cold one, paint at the easel, write a novel or do freelance work at the desk, cuddle on the sofa, play chess or a board game with someone at the table, dance at the bar, picnic in the park. In 1350 it's the hearth, the spinning wheel, the shrine, the dice table and the river. Everyone, not just your character, comes away with **feelings** ("moodlets"), each with a value, an emotion and a time it wears off: *Laughed till it hurt*, *Bubble bath bliss*, *Sold a painting!*, and on the other side *Burnt dinner*, *Rage quit*, *Insulted by Leo*, *Stiff back from the sofa*. How someone slept depends on what they slept on, traits colour everything (a bookworm loves reading, a slob hates showering), and needs show up as feelings too (*Hungry*, *Lonely*). The strongest emotion sets their mood: *Happy*, *Inspired*, *Focused*, *Confident*, *Flirty*, *Playful*, *Calm*, *Energized*, or *Sad*, *Angry*, *Tense*, *Embarrassed*, *Uncomfortable*, *Bored*. That feeds back into what they choose to do, how quickly they learn, how well conversations go and what they earn at work. Things at home also wear out: a broken stove or shower gets a ⚠️ and has to be repaired (do it yourself, which can go wrong, or pay someone). There are dozens of new activities for fun, work and relationships: hugs, compliments, kisses, apologies, pranks and insults, gifts, shared meals, homework help, bedtime stories, playing with children and cuddling babies.
+
 **Everyone has their own face.** Each character gets a stable mix of head shape, jaw, eye colour and size, brows, nose, lips, ears and skin. Women tend toward softer jaws, lashes and fuller lips; men toward heavier brows, and many grown men have stubble, a moustache or a beard. Children have rounder faces and bigger eyes, elders go grey and get wrinkles, and some modern people wear glasses or earrings. Bodies differ too (shoulders, waist, skirts and dresses today, long gowns and veils in 1350).
 
 **Buildings are built from their floor plans.** The outside of every house, shop and church is worked out from the same rooms people walk around inside: an L-shaped plan gives an L-shaped bungalow with a porch in the corner, a byre gets a lower roof than the longhouse it belongs to, a tower rises over its lobby. The front door is where the plan's door is, windows sit on the outside walls of real rooms (small ones for bathrooms), and the chimney stands over the hearth or stove. Roofs come in gable, hip, thatch, lean-to and flat styles, with porches, gardens, columns, domes, belfries, jettied upper floors, half-timbering, battlements and shop signs carrying each place's name. Homes come in several layouts (house or bungalow today; cottage, longhouse or croft in 1350), and each household gets one with a bed for everybody.
@@ -29,6 +31,7 @@ npm run sim -- --era medieval --days 30 --seed oakhurst   # headless run, prints
 | Click a person (map or list) | Inspect them. Picking from the side panel also moves the camera to them, and it keeps tracking them until you drag the view |
 | **Take control** / <kbd>P</kbd> | Possess the selected character |
 | <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> / arrows | Walk the character you control (camera-relative); <kbd>Shift</kbd> runs. Walk into a front door to go inside |
+| Click an object · <kbd>E</kbd> | While in control: open what you can do with that object (the stove, the TV, the park...), or the one you're standing next to |
 | <kbd>Esc</kbd> | Release control back to the AI |
 | <kbd>Space</kbd>, <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> | Pause / speed |
 | Drag · right-drag · scroll | Orbit · pan · zoom the 3D camera |
@@ -45,11 +48,12 @@ While you're in control, you choose actions from the palette. Social actions ask
 src/
   core/        Era-agnostic engine: World, Simulation loop, SimClock, seeded Random, EventBus
   sim/         Shared rules of life, reused by every era
-    needs.js, traits.js, lifeStages.js, character.js, relationships.js,
+    needs.js, mood.js (feelings, emotions and their effects), traits.js, lifeStages.js, character.js, relationships.js,
     family.js, jobs.js, death.js, locations.js, generator.js
     buildings/           building types (rooms, furniture, exterior) and furniture kinds, era-independent
       walls.js           wall layout, doorways and collision, shared by renderers and movement
     interiors.js         who sits where: picks a free, suitable seat when an activity starts
+    objects.js           world objects: what each one offers, who may use it, wear and repairs
     roaming.js           walking a character by hand: free positions, doors, walls and furniture
     actions/engine.js    runs any action definition (validate → travel → perform → complete)
     actions/library.js   reusable action factories (meals, sleep, work, school, social...)
@@ -85,6 +89,8 @@ Key design decisions:
 - **Taking control is just a controller swap.** Every character has `controller: 'ai' | 'player'`. The decision system asks that controller for the next action. The player controller reads from a queue the UI fills, and the AI controller asks the utility AI. Possessed characters keep living by exactly the same rules, so nothing special-cases "the player". New controller types (scripted story events, an LLM-driven character, a second player) can be added by registering one object.
 - **The world is plain data.** Characters, households and locations are plain objects, and behaviour lives in functions and systems. A save file is just `JSON.stringify(world)`. With the seeded RNG, the same seed always gives the same history, and save → load → continue matches an uninterrupted run (both are tested).
 - **Actions are data with optional hooks.** One engine runs every action from every era. An action declares where it happens, how long it takes, its needs/skill effects, who can do it, and optional `available` / `score` / `complete` hooks. Travel time, cost, need changes over time, cancellation and logging are handled for you.
+- **Objects are just furniture with a menu.** An action can name the furniture kinds it needs (`objects: ['tv']`); otherwise it matches a piece's `uses`. The same list answers both "what does the AI do at the stove" and "what's in the stove's menu", so the player gets no special actions. Ordering one from a menu pins the activity to that object (`activity.object`); a TV is watched from the sofa in front of it (`useVia`). Broken objects are per-place data (`world.objects`), block their actions and offer repairs.
+- **Feelings are data too.** Actions declare the feelings they leave (`mood`, `shared` for others in the household, `outcomes` for chance results like burning dinner, and `targetMood`/`failMood` for interactions). The engine applies them, adds a trait reaction and rolls for wear and tear, so a new action gets all of it from one line. Emotions are defined once in `mood.js` with their effects (AI preferences by tag, skill and work multipliers, social success), and they apply in every era.
 - **Traits work through tags.** An "Active" trait likes anything tagged `fitness`, so it works with a modern gym and medieval archery alike, without era-specific code.
 - **Renderers are swappable views.** `WorldView3D` and the 2D `MapView` share one small interface (`render(state)`, `focus(id)`, `dispose()`). Both only *read* the world, so the simulation, tests and headless runner never touch Three.js. The 3D scene is built entirely from code (no model files): a location names a `model` from the building catalog, and an era picks a visual `theme.style`.
 - **Buildings are data the simulation understands, not just scenery.** A building type (`sim/buildings/types.js`) lists rooms and furniture. A furniture kind (`furniture.js`) says what it is for (`uses`: action ids or tags), how many people fit, and whether seats are for staff. When an activity starts, `interiors.js` picks the best free seat. It prefers an exact match over a tag match, puts workers at their job's `station`, keeps babies in cribs and couples together, and never gives two people the same seat. Then it stores the result on the activity as plain data (`activity.spot`). Seat geometry is computed once in the catalog, so the 3D view only has to read it. Because the choice is deterministic, saves and replays stay exact.
@@ -101,9 +107,11 @@ Key design decisions:
    mealAction({ id: 'stew', label: 'Cook a stew over the fire', cost: 0.3, skill: 'cooking' }),
    ...standardSocialActions({ overrides: { date: { label: 'Go dancing at the speakeasy' } } }),
    interaction({ id: 'telegram', label: 'Send a telegram', remote: true, where: 'here', ... }),
+   activityAction({ id: 'gramophone', label: 'Play records', objects: ['gramophone'], mood: feel('happy', 'Jazz records', 5) }),
    ```
+   Give actions feelings with `mood: feel(emotion, label, value, hours)`, or `outcomes` for chancy results. Anything with `objects` shows up in those objects' menus.
 4. Register it in `src/eras/index.js` (and remove it from `PLANNED_ERAS`).
-5. Run `npm test`. Every registered era is automatically put through a 60-day health check (no starvation, no population collapse, decent mood), and `defineEra` reports problems like missing location tags, unknown skills, unknown building types, a job station that isn't in its building, or the lack of a free meal.
+5. Run `npm test`. Every registered era is automatically put through a 60-day health check (no starvation, no population collapse, decent mood), and `defineEra` reports problems like missing location tags, unknown skills, unknown building types or objects, a job station that isn't in its building, or the lack of a free meal.
 
 ### Roadmap
 
@@ -112,6 +120,7 @@ Key design decisions:
 - [x] Building types with rooms and furniture; people go inside
 - [x] Walk your character with WASD, in and out of buildings
 - [x] Unique faces per character; exteriors built from floor plans
+- [x] Click objects to use them; feelings (moodlets) and emotions; things break and get repaired
 - [ ] Multi-storey interiors (stairs, upstairs bedrooms)
 - [ ] The 1980s · the Jazz Age (1920s) · Victorian London (1880s) · Ancient Rome (79 CE)
 - [ ] Inheritance and wills across generations; family tree view

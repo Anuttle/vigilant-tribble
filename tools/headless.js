@@ -6,7 +6,7 @@
 import { createGame } from '../src/game.js';
 import { fullName } from '../src/sim/character.js';
 import { stageOf, ageLabel } from '../src/sim/lifeStages.js';
-import { moodScore } from '../src/sim/needs.js';
+import { moodScore } from '../src/sim/mood.js';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((pairs, arg, i, all) => {

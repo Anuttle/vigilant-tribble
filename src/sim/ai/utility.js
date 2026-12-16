@@ -1,5 +1,6 @@
 import { urgency } from '../needs.js';
 import { traitAffinity } from '../traits.js';
+import { emotionAffinity, resolveMoods } from '../mood.js';
 import { stageOf } from '../lifeStages.js';
 import { travelMinutes, resolveDestination } from '../locations.js';
 import { canPerform, makeContext, resolveNeeds, actionCost } from '../actions/engine.js';
@@ -37,6 +38,10 @@ export function scoreOption(world, actor, action, target = null, { jitter = true
   }
 
   score += traitAffinity(world.era.traits, actor, action.tags);
+  // How they feel pulls them too: angry people pick fights, inspired ones paint.
+  score += emotionAffinity(actor, action.tags);
+  // ...and people look forward to things that usually feel good.
+  score += Math.min(4, expectedMood(action) * 0.25);
   score += action.score?.(ctx) ?? 0;
 
   const destination = resolveDestination(world, actor, action, target);
@@ -72,4 +77,13 @@ export function rankOptions(world, actor, { jitter = false, limit = Infinity } =
 
 export function chooseAction(world, actor) {
   return rankOptions(world, actor, { jitter: true, limit: 1 })[0] ?? null;
+}
+
+/** The usual feeling an action leaves (static moods only; outcomes are a surprise). */
+function expectedMood(action) {
+  if (action._expectedMood !== undefined) return action._expectedMood;
+  const field = action.mood ?? action.targetMood;
+  const value = typeof field === 'function' ? 0 : resolveMoods(field).reduce((s, m) => s + m.value, 0);
+  Object.defineProperty(action, '_expectedMood', { value, enumerable: false });
+  return value;
 }

@@ -33,6 +33,8 @@ export class World {
     /** @type {Map<string, object>} */
     this.locations = new Map(era.locations.map((loc) => [loc.id, { ...loc }]));
     this.log = [];
+    /** Per-object state ("locationId/furnitureId" -> { broken }) for world objects. */
+    this.objects = {};
     this.nextId = 1;
     this.settings = {
       /** When a possessed character has nothing queued, let the AI fill in. */
@@ -124,6 +126,7 @@ export class World {
       locations: [...this.locations.values()],
       households: [...this.households.values()],
       characters: [...this.characters.values()],
+      objects: this.objects,
       log: this.log.slice(-200),
     };
   }
@@ -145,6 +148,7 @@ export class World {
     world.locations = new Map(data.locations.map((l) => [l.id, l]));
     world.households = new Map(data.households.map((h) => [h.id, h]));
     world.characters = new Map(data.characters.map((c) => [c.id, c]));
+    world.objects = data.objects ?? {};
     world.log = data.log ?? [];
     return world;
   }

@@ -13,6 +13,8 @@ import { InteriorModel } from './interior.js';
 import { Random } from '../../core/random.js';
 import { stageOf } from '../../sim/lifeStages.js';
 import { buildingTypeOf, isIndoors, occupantsOf } from '../../sim/interiors.js';
+import { dominantEmotion } from '../../sim/mood.js';
+import { isBroken } from '../../sim/objects.js';
 import { startRoaming, roamTo, stepInside, enterBuilding } from '../../sim/roaming.js';
 
 const WALK_SPEED = 3.4; // metres per second, town scale
@@ -28,9 +30,10 @@ const SLOTS_PER_RING = 9;
  * the 2D MapView, so the two are interchangeable (see GameView).
  */
 export class WorldView3D {
-  constructor(container, world, { onSelect, onModeChange, quality = 'auto' } = {}) {
+  constructor(container, world, { onSelect, onModeChange, onObject, quality = 'auto' } = {}) {
     this.world = world;
     this.onSelect = onSelect;
+    this.onObject = onObject;
     this.onModeChange = onModeChange;
     this.interior = null;
     this.daylight = 1;
@@ -412,7 +415,7 @@ export class WorldView3D {
       this.townPeople.update(c, {
         target, pose, hidden, scale, faceTowards, t, dt, direct, stage: stageOf(world, c),
         selected: c.id === selectedId, hero,
-        emoji: activity?.phase === 'perform' ? iconFor(action) : null,
+        emoji: activity?.phase === 'perform' ? iconFor(action) : feelingIcon(c),
       });
     }
     this.townPeople.prune(seen);
@@ -518,6 +521,10 @@ export class WorldView3D {
 
   closeInterior() {
     if (!this.interior) return;
+    for (const sprite of this.interior.markers?.values() ?? []) {
+      sprite.material.map.dispose();
+      sprite.material.dispose();
+    }
     this.interior.people.dispose();
     this.interior.model.dispose();
     this.interior.post.dispose();
@@ -554,7 +561,7 @@ export class WorldView3D {
       const activity = c.activity?.phase === 'perform' ? c.activity : null;
       const action = activity ? world.era.actionsById[activity.actionId] : null;
       const spot = activity?.spot;
-      const seat = spot?.furnitureId ? model.seatPoint(spot.furnitureId, spot.seat) : null;
+      const seat = spot?.furnitureId ? model.seatPoint(spot.furnitureId, spot.seat) : spot?.near ? model.nearPoint(spot.near) : null;
       let target;
       let pose = 'idle';
       let heading = null;
@@ -565,7 +572,7 @@ export class WorldView3D {
         pose = this.walkPose(c.id);
       } else if (seat) {
         target = seat.pos;
-        pose = seat.pose === 'walk' ? 'run' : seat.pose;
+        pose = seat.pose === 'walk' ? 'run' : seat.pose ?? (action?.category === 'work' || action?.repairs ? 'work' : 'stand');
         heading = seat.heading;
       } else {
         target = model.roomPoint(spot?.roomId ?? model.type.entry.id, c.id);
@@ -580,12 +587,37 @@ export class WorldView3D {
         scale: (STAGE_SCALE[stageOf(world, c)] ?? 1) * 0.9,
         selected: c.id === selectedId,
         hero: c.controller === 'player',
-        emoji: activity ? iconFor(action) : null,
+        emoji: activity ? iconFor(action) : feelingIcon(c),
         speed: 3,
         snapDistance: 40,
       });
     }
     people.prune(seen);
+    this.syncBrokenMarkers();
+  }
+
+  /** A little ⚠️ over anything broken in the building you're looking into. */
+  syncBrokenMarkers() {
+    const { locationId, model, scene } = this.interior;
+    const markers = (this.interior.markers ??= new Map());
+    for (const id of Object.keys(model.type.furnitureById)) {
+      const broken = isBroken(this.world, locationId, id);
+      if (broken && !markers.has(id)) {
+        const sprite = textSprite('⚠️ broken', { size: 40, background: 'rgba(120,20,10,0.85)', padding: 10, height: 0.42 });
+        sprite.position.copy(model.piecePoint(id)).add(new THREE.Vector3(0, 0.55, 0));
+        sprite.renderOrder = 10;
+        scene.add(sprite);
+        markers.set(id, sprite);
+      } else if (!broken && markers.has(id)) {
+        const sprite = markers.get(id);
+        scene.remove(sprite);
+        sprite.material.map.dispose();
+        sprite.material.dispose();
+        markers.delete(id);
+      }
+    }
+    const bob = Math.sin(performance.now() / 300) * 0.04;
+    for (const [id, sprite] of markers) sprite.position.y = model.piecePoint(id).y + 0.55 + bob;
   }
 
   updateDaylight(hour, t = 0, dt = 0) {
@@ -761,6 +793,37 @@ export class WorldView3D {
     return null;
   }
 
+  // ------------------------------------------------------------------ objects
+
+  /**
+   * The world object nearest to a character you're walking around (E key):
+   * the closest furniture piece within reach indoors, or the open-air place
+   * they're standing in outdoors.
+   */
+  nearestObject(id) {
+    const c = this.world.getCharacter(id);
+    if (!c?.position) return null;
+    if (c.position.inside) {
+      const type = buildingTypeOf(this.world, this.world.locations.get(c.position.inside));
+      let best = null;
+      for (const room of type?.rooms ?? []) {
+        for (const piece of room.furniture) {
+          const [w, d] = piece.def.size;
+          const rot = piece.rot % 2 ? [d, w] : [w, d];
+          const dx = Math.max(0, Math.abs(c.position.x - (room.x + piece.x)) - rot[0] / 2);
+          const dz = Math.max(0, Math.abs(c.position.z - (room.z + piece.z)) - rot[1] / 2);
+          const dist = Math.hypot(dx, dz);
+          if (dist < 1.3 && (!best || dist < best.dist)) best = { dist, furnitureId: piece.id };
+        }
+      }
+      return best ? { locationId: c.position.inside, furnitureId: best.furnitureId } : null;
+    }
+    const place = this.places.get(c.locationId);
+    if (!place || this.canEnter(c.locationId)) return null;
+    const p = this.toScene(c.position.x, c.position.y);
+    return p.distanceTo(place.pos) < place.radius + 3 ? { locationId: c.locationId } : null;
+  }
+
   // ------------------------------------------------------------------ input
 
   bindPointer() {
@@ -785,12 +848,32 @@ export class WorldView3D {
       while (o && !o.userData.locationId) o = o.parent;
       return o && this.canEnter(o.userData.locationId) ? o.userData.locationId : null;
     };
+    /** A world object under the pointer: furniture indoors, open-air places in town. */
+    const pickObject = (e) => {
+      aim(e);
+      if (this.interior) {
+        const furnitureId = this.interior.model.pickFurniture(ray);
+        return furnitureId ? { locationId: this.interior.locationId, furnitureId } : null;
+      }
+      const hit = ray.intersectObjects(this.buildingGroups, true)[0];
+      let o = hit?.object;
+      while (o && !o.userData.locationId) o = o.parent;
+      const id = o?.userData.locationId;
+      return id && !this.canEnter(id) ? { locationId: id } : null;
+    };
+    const objectName = (ref) => {
+      const loc = this.world.locations.get(ref.locationId);
+      const piece = ref.furnitureId ? buildingTypeOf(this.world, loc)?.furnitureById[ref.furnitureId] : null;
+      return piece ? piece.def.label : loc?.name ?? '';
+    };
     let down = null;
     this.onPointerDown = (e) => (down = { x: e.clientX, y: e.clientY });
     this.onPointerUp = (e) => {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6) return;
       const id = pick(e);
-      if (id) this.onSelect?.(id);
+      if (id) return this.onSelect?.(id);
+      const object = e.button === 0 ? pickObject(e) : null;
+      if (object) this.onObject?.({ ...object, x: e.clientX, y: e.clientY });
     };
     this.onDblClick = (e) => {
       const id = pick(e);
@@ -808,8 +891,14 @@ export class WorldView3D {
         return;
       }
       const building = pickBuilding(e);
-      el.style.cursor = building ? 'zoom-in' : 'grab';
-      el.title = building ? `Double-click to look inside ${this.world.locations.get(building).name}` : '';
+      if (building) {
+        el.style.cursor = 'zoom-in';
+        el.title = `Double-click to look inside ${this.world.locations.get(building).name}`;
+        return;
+      }
+      const object = pickObject(e);
+      el.style.cursor = object ? 'pointer' : 'grab';
+      el.title = object ? `Click to interact with ${objectName(object)}` : '';
     };
     el.addEventListener('pointerdown', this.onPointerDown);
     el.addEventListener('pointerup', this.onPointerUp);
@@ -843,6 +932,12 @@ export class WorldView3D {
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
+}
+
+/** An idle person shows how they feel, when they feel strongly. */
+function feelingIcon(c) {
+  const e = dominantEmotion(c);
+  return e.id !== 'fine' && e.strength >= 12 ? e.emoji : null;
 }
 
 function smoothstep(a, b, x) {

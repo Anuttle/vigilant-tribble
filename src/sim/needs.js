@@ -52,18 +52,3 @@ export function applyNeedDeltas(character, deltas, scale = 1) {
 export function urgency(value) {
   return 1 + ((100 - value) / 24) ** 2;
 }
-
-export function moodScore(character) {
-  const values = NEED_IDS.map((id) => character.needs[id]);
-  const avg = values.reduce((a, b) => a + b, 0) / values.length;
-  const worst = Math.min(...values);
-  return Math.round(avg * 0.7 + worst * 0.3);
-}
-
-export function moodLabel(score) {
-  if (score < 20) return 'Miserable';
-  if (score < 40) return 'Unhappy';
-  if (score < 60) return 'Okay';
-  if (score < 80) return 'Good';
-  return 'Great';
-}

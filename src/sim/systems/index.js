@@ -1,4 +1,5 @@
 import { decayNeeds } from '../needs.js';
+import { pruneMoodlets, addMoodlet } from '../mood.js';
 import { stageOf, ageInYears } from '../lifeStages.js';
 import { startActivity, progressActivity, cancelActivity } from '../actions/engine.js';
 import { DEFAULT_CONTROLLERS } from '../control.js';
@@ -17,6 +18,7 @@ export const needsSystem = {
     for (const c of world.livingCharacters()) {
       const resting = c.activity?.phase === 'perform' && world.era.actionsById[c.activity.actionId]?.category === 'rest';
       decayNeeds(c, minutes, { era: world.era, stage: stageOf(world, c), resting });
+      pruneMoodlets(world, c);
 
       c.starvingMinutes = c.needs.hunger <= 0 ? c.starvingMinutes + minutes : 0;
       if (c.starvingMinutes >= world.era.starvationDays * 1440) {
@@ -49,7 +51,7 @@ export function createDecisionSystem(controllers = DEFAULT_CONTROLLERS) {
         if (c.activity) continue;
         const controller = controllers[c.controller] ?? controllers.ai;
         const choice = controller.decide(world, c);
-        if (choice) startActivity(world, c, choice.action, choice.target);
+        if (choice) startActivity(world, c, choice.action, choice.target, { object: choice.object ?? null });
       }
     },
   };
@@ -88,7 +90,10 @@ export const economySystem = {
       household.funds += members.filter((m) => m.retired).length * (economy.pension ?? 0);
 
       if (household.funds < 0) {
-        for (const m of members) m.needs.fun = Math.max(0, m.needs.fun - 15);
+        for (const m of members) {
+          m.needs.fun = Math.max(0, m.needs.fun - 15);
+          addMoodlet(world, m, { label: 'Money worries', emotion: 'tense', value: -10, hours: 24 });
+        }
         world.record(`The ${household.name} household is struggling to pay the bills.`, {
           characters: members.map((m) => m.id),
           importance: household.inDebt ? 'minor' : 'major',

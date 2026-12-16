@@ -44,7 +44,7 @@ export const modern = defineEra({
   locations: [
     { id: 'techhub', name: 'Northside Tech Campus', icon: '💻', building: 'office', x: 14, y: 12, tags: ['work'] },
     { id: 'cityhall', name: 'City Hall', icon: '🏛️', building: 'cityHall', x: 36, y: 10, tags: ['work'] },
-    { id: 'hospital', name: 'Mercy General Hospital', icon: '🏥', building: 'hospital', x: 60, y: 12, tags: ['work'] },
+    { id: 'hospital', name: 'Mercy General Hospital', icon: '🏥', building: 'hospital', x: 60, y: 12, tags: ['work', 'health'] },
     { id: 'school', name: 'Lincoln School', icon: '🏫', building: 'school', x: 86, y: 14, tags: ['school', 'work'] },
     { id: 'cafe', name: 'Bean There Café', icon: '☕', building: 'cafe', x: 26, y: 32, tags: ['food', 'social', 'work'] },
     { id: 'gym', name: 'IronWorks Gym', icon: '🏋️', building: 'gym', x: 46, y: 30, tags: ['fitness', 'work'] },
