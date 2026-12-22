@@ -6,6 +6,8 @@ import { DEFAULT_CONTROLLERS } from '../control.js';
 import { killCharacter } from '../death.js';
 import { giveBirth } from '../family.js';
 import { fullName, remember } from '../character.js';
+import { settlementSystem } from '../settlement.js';
+import { dramaSystem, milestoneSystem } from '../drama.js';
 
 /**
  * The shared rules of life, as independent systems. Order matters:
@@ -122,7 +124,7 @@ export const eventsSystem = {
 };
 
 export function createDefaultSystems({ controllers } = {}) {
-  return [needsSystem, activitySystem, createDecisionSystem(controllers), lifecycleSystem, economySystem, eventsSystem];
+  return [needsSystem, activitySystem, createDecisionSystem(controllers), lifecycleSystem, economySystem, settlementSystem, dramaSystem, milestoneSystem, eventsSystem];
 }
 
 function article(word) {

@@ -5,9 +5,13 @@ import { Sky } from './sky.js';
 import { TEXTURES } from './textures.js';
 import { QUALITY, PostFX, AdaptiveQuality } from './graphics.js';
 import { Kit, styleFor, textSprite, hash, pickBy, bakeStatic } from './kit.js';
-import { BUILDINGS, buildTree } from './buildings.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BUILDINGS, buildTree, buildScaffold } from './buildings.js';
+import { Terrain, segmentDistance } from './terrain.js';
+import { Effects } from './effects.js';
+import { Director } from './director.js';
 import { buildExterior } from './architecture.js';
-import { STAGE_SCALE } from './people.js';
+import { STAGE_SCALE, swingCycle } from './people.js';
 import { PeopleLayer, iconFor } from './personView.js';
 import { InteriorModel } from './interior.js';
 import { Random } from '../../core/random.js';
@@ -15,6 +19,9 @@ import { stageOf } from '../../sim/lifeStages.js';
 import { buildingTypeOf, isIndoors, occupantsOf } from '../../sim/interiors.js';
 import { dominantEmotion } from '../../sim/mood.js';
 import { isBroken } from '../../sim/objects.js';
+import { settlementOf, projectProgress } from '../../sim/settlement.js';
+import { isStormy, festivalOn } from '../../sim/drama.js';
+import { jobOf } from '../../sim/locations.js';
 import { startRoaming, roamTo, stepInside, enterBuilding } from '../../sim/roaming.js';
 
 const WALK_SPEED = 3.4; // metres per second, town scale
@@ -41,8 +48,6 @@ export class WorldView3D {
     this.style = styleFor(world.era);
     this.kit = new Kit(this.style);
     this.places = new Map();
-    this.animated = [];
-    this.trees = [];
     this.iconTextures = new Map();
     this.start = performance.now();
     this.lastFrame = this.start;
@@ -60,7 +65,7 @@ export class WorldView3D {
     this.dayTint = new THREE.Color('#dfefff');
     this.moonTint = new THREE.Color('#6f86c9');
     this.scene.background = this.skyDay.clone();
-    this.scene.fog = new THREE.Fog(this.skyDay.clone(), 150, 320);
+    this.scene.fog = new THREE.Fog(this.skyDay.clone(), 170, 420);
     // Soft image-based light so materials pick up gentle reflections.
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -70,32 +75,48 @@ export class WorldView3D {
     this.sky = new Sky(this.scene, { day: world.era.theme?.sky });
     this.scene.background = null;
 
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 400);
-    this.camera.position.set(0, 52, 66);
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.5, 700);
+    this.camera.position.set(0, 60, 84);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0, 4);
     this.controls.enableDamping = true;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.08;
     this.controls.minDistance = 6;
-    this.controls.maxDistance = 170;
+    this.controls.maxDistance = 210;
     this.controls.screenSpacePanning = false;
     this.controls.addEventListener('start', () => {
+      this.zoomGoal = null;
+      if (this.cameraMode === 'follow') return; // re-angle, but stay with them
       this.focusId = null;
       this.zoomGoal = null;
     });
 
+    /** 'orbit' (yours), 'director' (cinematic) or 'follow' (locked on someone). */
+    this.cameraMode = 'orbit';
+    this.director = new Director(this);
+    this.storm = 0;
+    this.wasCarrying = new Set();
+    this.lastTree = new Map(); // who is working on which tree
+    this.held = new Set(); // craters whose meteor is still in the air
+
     this.buildLights();
-    this.buildGround();
-    this.buildPlaces();
-    this.buildPaths();
-    this.scatterTrees();
-    this.scatterGrass();
+    this.terrain = new Terrain(world, this.scene, this.style);
+    this.effects = new Effects(this.scene);
+    this.placeVersion = settlementOf(world).version;
+    for (const loc of world.locations.values()) this.addPlace(loc);
+    this.plantLand();
+    this.layLand();
     this.accent = world.era.theme?.accent ?? '#4fc3f7';
     this.townPeople = new PeopleLayer(this.scene, this.kit, this.style, { accent: this.accent, iconTextures: this.iconTextures });
 
     this.qualitySetting = quality;
     this.adaptive = new AdaptiveQuality((next) => this.applyQuality(next));
     this.applyQuality(quality === 'auto' ? 'high' : quality);
+
+    this.offBus = [
+      world.bus.on('drama', (e) => this.onDrama(e)),
+      world.bus.on('built', (e) => (this.justBuilt = e.locationId)),
+    ];
 
     this.bindPointer();
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -126,163 +147,277 @@ export class WorldView3D {
     this.scene.add(this.sun, this.sun.target);
   }
 
-  buildGround() {
-    const grass = this.world.era.theme?.grass ?? '#6a9c4f';
-    const map = TEXTURES.grass(grass).clone();
-    map.needsUpdate = true;
-    map.repeat.set(70, 70);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 420), new THREE.MeshStandardMaterial({ map, roughness: 1 }));
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    this.scene.add(ground);
+  /** What a place looks like right now; a change means it must be redrawn. */
+  signature(loc) {
+    return [loc.type, loc.building, loc.future ?? '', loc.level ?? 1, loc.name, loc.tags?.includes('site') ? 'site' : ''].join('|');
   }
 
-  buildPlaces() {
-    let homeIndex = 0;
-    this.buildingGroups = [];
-    for (const loc of this.world.locations.values()) {
-      const isHome = loc.type === 'home';
-      const type = buildingTypeOf(this.world, loc);
-      const modelName = loc.model ?? type.model;
-      const builder = BUILDINGS[modelName] ?? BUILDINGS.generic;
-      const g = new THREE.Group();
-      const pos = this.toScene(loc.x, loc.y);
-      g.position.copy(pos);
-      // Face the centre of town, roughly, so fronts are visible.
-      g.rotation.y = isHome ? ((hash(loc.id) % 3) - 1) * 0.25 : 0;
-      const ctx = {
-        key: loc.id,
-        variant: homeIndex++,
-        local: pos,
-        tree: (parent, kind, x, z, s) => buildTree(this.kit, parent, kind, x, z, s),
-      };
-      // Buildings with an `exterior` are drawn from their floor plan, so the
-      // outside matches the rooms inside; the rest keep a hand-built model.
-      const result = !loc.model && type.exterior ? buildExterior(this.kit, g, type, { ...ctx, name: loc.name, accent: this.world.era.theme?.accent }) : builder(this.kit, g, ctx);
-      bakeStatic(g);
-      g.userData.locationId = loc.id;
-      this.buildingGroups.push(g);
-      const radius = typeof result === 'number' ? result : result.radius;
-      if (result?.animate) this.animated.push(result.animate);
-      this.scene.add(g);
+  /** Draw one place and remember what the town needs to know about it. */
+  addPlace(loc) {
+    const isHome = loc.type === 'home';
+    const type = buildingTypeOf(this.world, loc);
+    const builder = BUILDINGS[loc.model ?? type.model] ?? BUILDINGS.generic;
+    const g = new THREE.Group();
+    const pos = this.toScene(loc.x, loc.y);
+    g.position.copy(pos);
+    // Face the centre of town, roughly, so fronts are visible.
+    g.rotation.y = isHome || loc.type === 'site' ? ((hash(loc.id) % 3) - 1) * 0.25 : 0;
+    const ctx = {
+      key: loc.id,
+      variant: hash(loc.id) % 97,
+      local: pos,
+      tree: (parent, kind, x, z, s) => buildTree(this.kit, parent, kind, x, z, s),
+      name: loc.name,
+      accent: this.world.era.theme?.accent,
+    };
+    // Buildings with an `exterior` are drawn from their floor plan, so the
+    // outside matches the rooms inside; the rest keep a hand-built model.
+    let result;
+    let rising = null;
+    if (loc.type === 'site') {
+      // The house to come, growing out of the ground inside its scaffolding.
+      rising = new THREE.Group();
+      rising.userData.dynamic = true;
+      result = buildExterior(this.kit, rising, this.world.era.buildings.types[loc.future], ctx);
+      bakeStatic(rising);
+      g.add(rising);
+    } else if (!loc.model && type.exterior) result = buildExterior(this.kit, g, raised(type, loc.level), ctx);
+    else result = builder(this.kit, g, ctx);
+    if (typeof result === 'number') result = { radius: result };
+    const stations = { ...result.stations };
+    if (loc.tags?.includes('site')) stations.scaffold = buildScaffold(this.kit, g, result.footprint, result.height);
+    bakeStatic(g);
+    g.userData.locationId = loc.id;
+    this.scene.add(g);
 
-      // Labels keep a constant on-screen size, so they read at any zoom.
-      this.places.set(loc.id, {
-        loc, pos, radius, rotation: g.rotation.y, count: 0,
-        height: result?.height ?? (isHome ? 4 : 10),
-        footprint: result?.footprint ?? null,
-        door: result?.door ?? null,
-      });
-      const place = this.places.get(loc.id);
-      place.label = this.placeLabel(loc, 0);
-      this.scene.add(place.label);
+    const place = {
+      loc, pos, group: g, rising, stations,
+      signature: this.signature(loc),
+      radius: result.radius,
+      /** Trees and hills keep this far away. */
+      clear: result.clear ?? result.radius + 1.5,
+      crater: loc.type === 'crater',
+      rotation: g.rotation.y,
+      count: 0,
+      height: result.height ?? (isHome ? 4 : 10),
+      footprint: loc.type === 'site' ? null : result.footprint ?? null,
+      door: loc.type === 'site' ? null : result.door ?? null,
+      animate: result.animate ?? null,
+      update: result.update ?? null,
+      trees: result.trees ?? null,
+    };
+    this.places.set(loc.id, place);
+    place.label = this.placeLabel(loc, 0);
+    this.scene.add(place.label);
+    return place;
+  }
+
+  dropPlace(id) {
+    const place = this.places.get(id);
+    if (!place) return;
+    this.scene.remove(place.group, place.label);
+    place.group.traverse((o) => o.geometry?.dispose());
+    this.places.delete(id);
+  }
+
+  get buildingGroups() {
+    return [...this.places.values()].map((p) => p.group);
+  }
+
+  /** The town grew (or a crater appeared): redraw only what changed. */
+  syncPlaces() {
+    const { version } = settlementOf(this.world);
+    if (version === this.placeVersion) return;
+    this.placeVersion = version;
+    let landChanged = false;
+    for (const id of [...this.places.keys()]) {
+      if (this.world.locations.has(id)) continue;
+      this.dropPlace(id);
+      landChanged = true;
     }
+    for (const loc of this.world.locations.values()) {
+      if (this.held.has(loc.id)) continue;
+      const old = this.places.get(loc.id);
+      if (old?.signature === this.signature(loc)) continue;
+      if (!old) landChanged = true;
+      this.dropPlace(loc.id);
+      const place = this.addPlace(loc);
+      if (this.justBuilt === loc.id) {
+        this.justBuilt = null;
+        place.pop = 0;
+        this.effects.dust(place.pos.clone().setY(0.6), place.radius);
+        this.effects.confetti(place.pos.clone().setY(place.height + 1));
+      }
+    }
+    if (landChanged) this.layLand();
   }
 
-  /** Paths: a minimum spanning tree over all places, so every place connects. */
-  buildPaths() {
-    const nodes = [...this.places.values()].map((p) => p.pos);
-    const inTree = [0];
+  /** Roads, hills, trees and grass, fitted around the places there are now. */
+  layLand() {
+    this.layRoads();
+    this.terrain.shape([...this.places.values()], this.roads);
+    this.terrain.build();
+    this.dressLand();
+  }
+
+  /**
+   * Roads: a minimum spanning tree over the original places, so every place
+   * connects; later buildings each add a branch to their nearest neighbour,
+   * so existing roads never move. Roads cross the river at bridges.
+   */
+  layRoads() {
+    const all = [...this.places.values()].filter((p) => !p.crater);
+    const length = (path) => path.slice(1).reduce((n, p, i) => n + p.distanceTo(path[i]), 0);
+    const isNew = (p) => p.loc.builtDay != null || p.loc.type === 'site';
+    const first = all.filter((p) => !isNew(p) || p.loc.level > 1).map((p) => p.pos);
+    const later = all.filter((p) => !first.includes(p.pos)).map((p) => p.pos);
+    const nodes = first.slice(0, 1);
+    const rest = first.slice(1);
     const edges = [];
-    while (inTree.length < nodes.length) {
+    const nearest = (to, from) => from.map((a) => ({ a, path: this.terrain.route(a, to) })).map((e) => ({ ...e, d: length(e.path) })).sort((x, y) => x.d - y.d)[0];
+    while (rest.length) {
       let best = null;
-      for (const i of inTree) {
-        for (let j = 0; j < nodes.length; j++) {
-          if (inTree.includes(j)) continue;
-          const d = nodes[i].distanceTo(nodes[j]);
-          if (!best || d < best.d) best = { i, j, d };
+      rest.forEach((p, i) => {
+        const e = nearest(p, nodes);
+        if (!best || e.d < best.e.d) best = { e, i };
+      });
+      nodes.push(rest.splice(best.i, 1)[0]);
+      edges.push(best.e.path);
+    }
+    for (const p of later) {
+      edges.push(nearest(p, nodes).path);
+      nodes.push(p);
+    }
+    // A path over a bridge has four points; the middle stretch is the deck.
+    this.roads = edges.flatMap((path) => (path.length === 4 ? [[path[0], path[1]], [path[2], path[3]]] : [[path[0], path[1]]]));
+    this.pathEdges = this.roads;
+
+    this.roadMesh?.removeFromParent();
+    this.roadMesh?.geometry.dispose();
+    const w = this.style.pathWidth;
+    this.roadMat ??= new THREE.MeshStandardMaterial({ map: (this.style.tunic ? TEXTURES.earth : TEXTURES.road)(this.style.path), roughness: 1 });
+    const parts = this.roads.map(([a, b]) => {
+      const len = Math.max(0.1, a.distanceTo(b));
+      const geo = new THREE.BoxGeometry(w, 0.06, len);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (w / 3), uv.getY(i) * (len / 3));
+      geo.rotateY(Math.atan2(b.x - a.x, b.z - a.z));
+      geo.translate((a.x + b.x) / 2, 0.02, (a.z + b.z) / 2);
+      return geo;
+    });
+    this.roadMesh = new THREE.Mesh(mergeGeometries(parts), this.roadMat);
+    parts.forEach((g) => g.dispose());
+    this.roadMesh.receiveShadow = true;
+    this.scene.add(this.roadMesh);
+  }
+
+  /** Decide once where trees and grass could grow; dressLand() skips what's in the way. */
+  plantLand() {
+    const { terrain } = this;
+    const rng = new Random(`${this.world.seed}-trees`);
+    const spot = (r) => new THREE.Vector3(r.float(-84, 84), 0, r.float(-68, 68));
+    const open = (p) => terrain.edge(p.x, p.z) < 0.93 && terrain.riverDistance(p.x, p.z) > 6;
+    const want = Math.round((this.world.era.theme?.trees ?? 50) * 2.4);
+    this.treeSpots = [];
+    for (let i = 0; i < want * 4 && this.treeSpots.length < want; i++) {
+      const p = spot(rng);
+      const kind = rng.chance(this.style.tunic ? 0.6 : 0.35) ? 'pine' : 'round';
+      const o = { p, kind, size: rng.float(0.8, 1.5), turn: rng.float(0, Math.PI * 2) };
+      if (open(p)) this.treeSpots.push(o);
+    }
+    // One instanced mesh per kind of tree: a forest for two draw calls.
+    this.wind = { value: 0 };
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true });
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.wind = this.wind;
+      shader.vertexShader = `uniform float wind;\n${shader.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nfloat sway = sin(wind * 1.1 + instanceMatrix[3].x * 0.7 + instanceMatrix[3].z) * 0.02;\ntransformed.x += sway * position.y; transformed.z += sway * 0.5 * position.y;',
+      );
+    };
+    this.treeMeshes = {};
+    for (const kind of ['pine', 'round']) {
+      const n = this.treeSpots.filter((t) => t.kind === kind).length;
+      const mesh = new THREE.InstancedMesh(treeGeometry(this.kit, kind), material, Math.max(1, n));
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.treeMeshes[kind] = mesh;
+    }
+
+    // Grass tufts and wildflowers, in little clusters.
+    const g = new Random(`${this.world.seed}-grass`);
+    const base = new THREE.Color(this.world.era.theme?.grass ?? '#6a9c4f');
+    const petals = ['#f6e05e', '#f4a7c0', '#ffffff', '#b9a4f5', '#f28c5b'];
+    const grow = (count, colorOf, lo, hi) => {
+      const out = [];
+      for (let tries = 0; out.length < count && tries < count * 4; tries++) {
+        const p = spot(g);
+        const ok = open(p);
+        for (let k = 1 + Math.floor(g.float(0, 4)); k > 0 && out.length < count; k--) {
+          const s = g.float(lo, hi);
+          const o = {
+            x: p.x + g.float(-0.6, 0.6), z: p.z + g.float(-0.6, 0.6), color: colorOf(),
+            q: new THREE.Quaternion().setFromEuler(new THREE.Euler(g.float(-0.25, 0.25), g.float(0, 6), g.float(-0.25, 0.25))),
+            s: new THREE.Vector3(s, s * g.float(0.8, 1.4), s),
+          };
+          if (ok) out.push(o);
         }
       }
-      inTree.push(best.j);
-      edges.push([nodes[best.i], nodes[best.j]]);
-    }
-    this.pathEdges = edges;
-    const roadTex = (this.style.tunic ? TEXTURES.earth : TEXTURES.road)(this.style.path);
-    const mat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 1 });
-    for (const [a, b] of edges) {
-      const len = a.distanceTo(b);
-      const geo = new THREE.BoxGeometry(this.style.pathWidth, 0.04, len);
-      // Tile the texture along the road instead of stretching it.
-      const uv = geo.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (this.style.pathWidth / 3), uv.getY(i) * (len / 3));
-      const road = new THREE.Mesh(geo, mat);
-      road.position.set((a.x + b.x) / 2, 0.02, (a.z + b.z) / 2);
-      road.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
-      road.receiveShadow = true;
-      this.scene.add(road);
-    }
-  }
-
-  scatterTrees() {
-    const rng = new Random(`${this.world.seed}-trees`);
-    const count = this.world.era.theme?.trees ?? 50;
-    const places = [...this.places.values()];
-    const nearRoad = (p) =>
-      this.pathEdges.some(([a, b]) => {
-        const ab = b.clone().sub(a);
-        const t = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / ab.lengthSq()));
-        return a.clone().add(ab.multiplyScalar(t)).distanceTo(p) < 2;
-      });
-    let placed = 0;
-    for (let tries = 0; tries < count * 12 && placed < count; tries++) {
-      const p = new THREE.Vector3(rng.float(-62, 62), 0, rng.float(-62, 62));
-      if (places.some((pl) => pl.pos.distanceTo(p) < pl.radius + 3.5)) continue;
-      if (nearRoad(p)) continue;
-      const tree = buildTree(this.kit, this.scene, rng.chance(this.style.tunic ? 0.6 : 0.3) ? 'pine' : 'round', p.x, p.z, rng.float(0.8, 1.4));
-      tree.rotation.y = rng.float(0, Math.PI * 2);
-      this.trees.push({ tree, phase: rng.float(0, 6) });
-      placed++;
-    }
-    this.animated.push((t) => {
-      for (const { tree, phase } of this.trees) tree.rotation.z = Math.sin(t * 1.1 + phase) * 0.025;
+      return out;
+    };
+    const tuft = new THREE.ConeGeometry(0.16, 0.38, 4).translate(0, 0.17, 0);
+    const flower = new THREE.IcosahedronGeometry(0.09, 0).translate(0, 0.32, 0);
+    this.groundDetail = [
+      [tuft, grow(3400, () => base.clone().offsetHSL(g.float(-0.03, 0.03), 0.05, g.float(-0.12, 0.04)), 0.7, 1.4)],
+      [flower, grow(this.style.tunic ? 520 : 380, () => new THREE.Color(g.pick(petals)), 0.8, 1.3)],
+    ].map(([geo, spots]) => {
+      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), Math.max(1, spots.length));
+      mesh.userData.noAO = true;
+      mesh.userData.spots = spots;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      return mesh;
     });
   }
 
-  /** Instanced grass tufts, flowers and pebbles across open ground. */
-  scatterGrass() {
-    const rng = new Random(`${this.world.seed}-grass`);
+  /** Place trees and grass on the shaped ground, clear of buildings and roads. */
+  dressLand() {
+    const { terrain } = this;
     const places = [...this.places.values()];
-    const grass = new THREE.Color(this.world.era.theme?.grass ?? '#6a9c4f');
-    const tuftGeo = new THREE.ConeGeometry(0.16, 0.38, 4);
-    tuftGeo.translate(0, 0.19, 0);
-    const flowerGeo = new THREE.IcosahedronGeometry(0.09, 0);
-    flowerGeo.translate(0, 0.32, 0);
-    const make = (geo, color, count) => {
-      const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }), count);
-      mesh.userData.noAO = true;
-      mesh.receiveShadow = true;
-      return mesh;
-    };
-    const tufts = make(tuftGeo, '#ffffff', 2600);
-    const flowers = make(flowerGeo, '#ffffff', 500);
+    const free = (x, z, gap, road) =>
+      !places.some((pl) => Math.hypot(pl.pos.x - x, pl.pos.z - z) < pl.clear + gap) && !this.roads.some(([a, b]) => segmentDistance(x, z, a, b) < road);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
-    const c = new THREE.Color();
-    const palette = ['#f6e05e', '#f4a7c0', '#ffffff', '#b9a4f5', '#f28c5b'];
-    const fill = (mesh, count, colorOf, scaleRange) => {
+    const s = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const at = new THREE.Vector3();
+    for (const kind of ['pine', 'round']) {
+      const mesh = this.treeMeshes[kind];
       let i = 0;
-      for (let tries = 0; i < count && tries < count * 6; tries++) {
-        const p = new THREE.Vector3(rng.float(-75, 75), 0, rng.float(-75, 75));
-        if (places.some((pl) => pl.pos.distanceTo(p) < pl.radius + 1.5)) continue;
-        if (this.pathEdges.some(([a, b]) => distToSegment(p, a, b) < this.style.pathWidth)) continue;
-        // Cluster: tufts like company.
-        const n = 1 + Math.floor(rng.float(0, 4));
-        for (let k = 0; k < n && i < count; k++, i++) {
-          const s = rng.float(...scaleRange);
-          q.setFromEuler(new THREE.Euler(rng.float(-0.25, 0.25), rng.float(0, 6), rng.float(-0.25, 0.25)));
-          m.compose(new THREE.Vector3(p.x + rng.float(-0.6, 0.6), 0, p.z + rng.float(-0.6, 0.6)), q, new THREE.Vector3(s, s * rng.float(0.8, 1.4), s));
-          mesh.setMatrixAt(i, m);
-          mesh.setColorAt(i, colorOf(c));
-        }
+      for (const t of this.treeSpots) {
+        if (t.kind !== kind || !free(t.p.x, t.p.z, 1.6, 2.2)) continue;
+        m.compose(at.set(t.p.x, terrain.heightAt(t.p.x, t.p.z) - 0.05, t.p.z), q.setFromAxisAngle(up, t.turn), s.setScalar(t.size));
+        mesh.setMatrixAt(i++, m);
       }
-      mesh.userData.max = i;
       mesh.count = i;
       mesh.instanceMatrix.needsUpdate = true;
-      this.scene.add(mesh);
-    };
-    fill(tufts, 2600, (col) => col.copy(grass).offsetHSL(rng.float(-0.03, 0.03), 0.05, rng.float(-0.12, 0.04)), [0.7, 1.4]);
-    fill(flowers, this.style.tunic ? 380 : 260, (col) => col.set(rng.pick(palette)), [0.8, 1.3]);
-    this.groundDetail = [tufts, flowers];
+      mesh.computeBoundingSphere(); // for line-of-sight checks
+    }
+    for (const mesh of this.groundDetail) {
+      let i = 0;
+      for (const o of mesh.userData.spots) {
+        if (!free(o.x, o.z, 0.2, this.style.pathWidth)) continue;
+        m.compose(at.set(o.x, terrain.heightAt(o.x, o.z), o.z), o.q, o.s);
+        mesh.setMatrixAt(i, m);
+        mesh.setColorAt(i++, o.color);
+      }
+      mesh.userData.max = i;
+      mesh.count = Math.floor(i * (this.preset?.details ?? 1));
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   // ------------------------------------------------------------------ quality
@@ -329,6 +464,184 @@ export class WorldView3D {
     return place.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
   }
 
+  /** The exact spot (tree, log seat, scaffold...) someone uses outdoors, if the place has one. */
+  stationFor(c, slot) {
+    const place = this.places.get(c.locationId);
+    const spot = c.activity?.spot;
+    const kind = c.activity?.actionId === 'build' ? 'scaffold' : spot?.furnitureId ? buildingTypeOf(this.world, place?.loc)?.furnitureById[spot.furnitureId]?.kind : null;
+    const list = kind && place?.stations?.[kind];
+    if (!list?.length) return null;
+    const index = (spot?.furnitureId ? spot.seat : slot) % list.length;
+    const st = list[index];
+    const at = this.localToWorld(place, st.x, st.z);
+    return { kind, index, place, pos: at.setY(this.terrain.groundY(at.x, at.z) + (st.y ?? 0)), face: this.localToWorld(place, st.fx, st.fz) };
+  }
+
+  /** A point part-way from one place to another, along the way people walk. */
+  alongRoute(from, to, k) {
+    const path = this.terrain.route(from, to);
+    if (path.length === 2) return path[0].clone().lerp(path[1], k);
+    const lens = path.slice(1).map((p, i) => p.distanceTo(path[i]));
+    let left = k * lens.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < lens.length; i++) {
+      if (left <= lens[i] || i === lens.length - 1) return path[i].clone().lerp(path[i + 1], Math.min(1, left / (lens[i] || 1)));
+      left -= lens[i];
+    }
+    return to.clone();
+  }
+
+  // ------------------------------------------------------------------ events
+
+  onDrama(e) {
+    const { effects } = this;
+    if (e.id === 'meteor') {
+      const at = this.toScene(e.x, e.y);
+      at.y = this.terrain.heightAt(at.x, at.z);
+      // The crater shows up when the meteor lands, not before.
+      if (!this.places.has(e.locationId)) this.held.add(e.locationId);
+      this.placeVersion = -1;
+      effects.meteor(at, () => {
+        this.held.delete(e.locationId);
+        this.placeVersion = -1;
+      });
+      if (this.cameraMode === 'director') this.director.spotlight(at, 9, { distance: 34, height: 15, label: 'Meteor strike!' });
+    } else if (e.id === 'babyBoom') {
+      const homes = [...new Set(e.babies.map((id) => this.world.getCharacter(id)?.locationId))].map((id) => this.places.get(id)).filter(Boolean);
+      for (const h of homes) effects.hearts(h.pos.clone().setY(h.height + 1));
+      if (this.cameraMode === 'director' && homes[0]) this.director.spotlight(homes[0].pos, 7, { label: 'Baby boom' });
+    } else if (e.id === 'festival' || e.id === 'festivalOpened') {
+      const square = [...this.places.values()].find((p) => p.loc.tags?.includes('gathering'));
+      if (!square) return;
+      effects.confetti(square.pos.clone().setY(4));
+      if (this.cameraMode === 'director') this.director.spotlight(square.pos, 10, { distance: 20, height: 9, label: 'Festival night' });
+    } else if (e.id === 'storm' && this.cameraMode === 'director') {
+      this.director.spotlight(new THREE.Vector3(0, 0, 0), 9, { distance: 62, height: 24, label: 'Storm' });
+    }
+  }
+
+  /** Living scenery: fires, stockpiles, half-built houses, felled trees. */
+  updatePlaces(t, dt) {
+    const s = settlementOf(this.world);
+    const festival = festivalOn(this.world) || Boolean(s.festival);
+    const state = { night: 1 - this.daylight, festival, stock: s.stock, t };
+    for (const place of this.places.values()) {
+      place.animate?.(t);
+      place.update?.(state);
+      if (place.rising) {
+        const p = s.project?.locationId === place.loc.id ? projectProgress(s.project) : 1;
+        const shown = (place.shown ??= p);
+        place.shown = shown + (p - shown) * Math.min(1, dt * 2);
+        place.rising.scale.y = Math.max(0.03, place.shown);
+      }
+      if (place.pop != null) {
+        // Pop in with a little bounce.
+        place.pop += dt;
+        const k = Math.min(1, place.pop / 0.9);
+        const bounce = 1 - Math.exp(-6 * k) * Math.cos(k * 11);
+        place.group.scale.set(0.9 + 0.1 * bounce, bounce, 0.9 + 0.1 * bounce);
+        if (k >= 1) {
+          place.group.scale.set(1, 1, 1);
+          place.pop = null;
+        }
+      }
+      for (const tree of place.trees ?? []) {
+        const f = tree.userData;
+        if (f.fall == null) continue;
+        f.fall += dt;
+        // Topple, lie there a moment, then grow back from the stump.
+        const down = Math.min(1, f.fall / 0.9) ** 2;
+        tree.rotation.x = f.fall < 3 ? -down * 1.5 : 0;
+        const size = f.fall < 2.4 ? 1 : f.fall < 3 ? Math.max(0.01, 1 - (f.fall - 2.4) / 0.6) : Math.min(1, 0.05 + ((f.fall - 3) / 28) * 0.95);
+        tree.scale.setScalar(size);
+        if (f.fall > 31) f.fall = null;
+      }
+    }
+    if (festival && festivalOn(this.world)) {
+      this.nextRocket = (this.nextRocket ?? 0.5) - dt;
+      if (this.nextRocket <= 0) {
+        this.nextRocket = 0.45 + Math.random() * 0.9;
+        const square = [...this.places.values()].find((p) => p.loc.tags?.includes('gathering'));
+        if (square && this.daylight < 0.6) this.effects.firework(square.pos);
+        else if (square) this.effects.confetti(square.pos.clone().setY(5));
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ camera modes
+
+  /** @param {'orbit'|'director'|'follow'} mode @param {string} [id] who to follow */
+  setCameraMode(mode, id = null) {
+    this.cameraMode = mode;
+    this.controls.enabled = mode !== 'director';
+    if (mode === 'director') {
+      if (this.interior) this.exit({ auto: true });
+      this.focusId = null;
+      this.zoomGoal = null;
+      this.director.start();
+    } else if (mode === 'follow' && id) {
+      const c = this.world.getCharacter(id);
+      if (!c) return;
+      this.focusId = id;
+      this.zoomGoal = null;
+      if (isIndoors(this.world, c)) this.enter(c.locationId, { auto: true });
+      else {
+        if (this.interior) this.exit({ auto: true });
+        this.shoulder = 0; // glide in behind them
+      }
+    } else {
+      this.focusId = null;
+      if (this.interior && mode === 'orbit') this.exit({ auto: true });
+    }
+  }
+
+  /** Names, rings and big bubbles are for playing; film gets a clean picture. */
+  setLabels(visible) {
+    this.showLabels = visible;
+    this.townPeople.filming = !visible;
+    if (this.interior) this.interior.people.filming = !visible;
+    for (const place of this.places.values()) place.label.visible = visible;
+  }
+
+  /**
+   * The angle nearest `prefer` from which a camera `distance` away and
+   * `height` up can see `look` with no tree or building in between.
+   * @returns {number|null}
+   */
+  clearAngle(look, prefer, distance, height, sweep = 0) {
+    const ray = new THREE.Raycaster();
+    const near = [...this.places.values()].filter((p) => p.pos.distanceTo(look) < p.clear + distance + 6).map((p) => p.group);
+    const solid = [...Object.values(this.treeMeshes), ...near];
+    const from = look.clone().setY(look.y + 1.2);
+    const open = (a) => {
+      const cam = new THREE.Vector3(look.x + Math.sin(a) * distance, look.y + height, look.z + Math.cos(a) * distance);
+      if (this.terrain.heightAt(cam.x, cam.z) > cam.y - 0.8) return false;
+      // Look from the camera, and a little beyond it, so nothing hugs the lens.
+      const dir = from.clone().sub(cam);
+      const length = dir.length();
+      dir.normalize();
+      ray.set(cam.addScaledVector(dir, -1.2), dir);
+      ray.near = 0;
+      ray.far = length + 0.4;
+      return !ray.intersectObjects(solid, true).some((h) => h.object.visible);
+    };
+    for (let i = 0; i < 16; i++) {
+      const a = prefer + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * (Math.PI / 8);
+      if (open(a) && (!sweep || (open(a + sweep / 2) && open(a + sweep)))) return a;
+    }
+    return null;
+  }
+
+  /** Ease the follow-cam to just over someone's shoulder. */
+  glideToShoulder(pos, heading, dt) {
+    if (this.shoulder === 0) this.shoulderAngle = this.clearAngle(pos, heading + Math.PI - 0.25, 7.2, 4.4) ?? heading + Math.PI - 0.25;
+    this.shoulder += dt;
+    const k = Math.min(1, dt * 2.6);
+    const goal = new THREE.Vector3(pos.x + Math.sin(this.shoulderAngle) * 7.2, pos.y + 4.4, pos.z + Math.cos(this.shoulderAngle) * 7.2);
+    this.camera.position.lerp(goal, k);
+    this.controls.target.lerp(pos.clone().setY(pos.y + 1.2), Math.min(1, dt * 4));
+    if (this.shoulder > 2.2) this.shoulder = null;
+  }
+
   // ------------------------------------------------------------------ frame
 
   /**
@@ -343,14 +656,32 @@ export class WorldView3D {
     const frame = { t, dt, selectedId, tickFraction };
 
     this.updateDaylight(world.clock.hour + (tickFraction * world.tickMinutes) / 60, t, dt);
-    for (const animate of this.animated) animate(t);
-    this.followInside(followId);
+    this.syncPlaces();
+    this.terrain.update(t);
+    this.wind.value = t;
+    if (!this.interior) this.updatePlaces(t, dt);
+    if (this.cameraMode === 'follow' && !world.getCharacter(this.focusId)?.alive) this.focusId = null;
+    this.followInside(this.cameraMode === 'follow' ? this.focusId : this.cameraMode === 'director' ? null : followId);
 
     if (this.interior) this.renderInterior(frame);
     else this.renderTown(frame);
 
-    this.updateCamera(followId, dt);
-    this.controls.update();
+    if (this.cameraMode === 'director' && !this.interior) {
+      this.director.update(dt);
+      this.camera.lookAt(this.controls.target);
+    } else {
+      this.updateCamera(this.cameraMode === 'follow' ? this.focusId : followId, dt);
+      this.controls.update();
+      // Stay above the hills.
+      if (!this.interior) this.camera.position.y = Math.max(this.camera.position.y, this.terrain.heightAt(this.camera.position.x, this.camera.position.z) + 0.8);
+    }
+    if (!this.interior) {
+      this.effects.update(dt, { focus: this.controls.target, groundY: (x, z) => this.terrain.groundY(x, z), day: this.daylight });
+      if (this.effects.shake > 0) {
+        const n = this.effects.shake ** 2 * 0.9;
+        this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * n, (Math.random() - 0.5) * n, (Math.random() - 0.5) * n));
+      }
+    }
     this.sky.follow(this.camera);
     (this.interior?.post ?? this.post).render();
     if (this.qualitySetting === 'auto') this.adaptive.sample(dt, this.quality);
@@ -384,6 +715,8 @@ export class WorldView3D {
       let hidden = false;
       let faceTowards = null;
       let direct = false;
+      let tool = null;
+      const load = c.carrying?.prop ?? null;
 
       if (c.position && !c.position.inside) {
         // Walked around by hand: exactly where the player put them.
@@ -395,7 +728,7 @@ export class WorldView3D {
         const from = start && !start.inside ? this.toScene(start.x, start.y) : this.standPoint(activity.from, 0);
         const to = this.standPoint(activity.destination, 0);
         const done = 1 - (activity.remaining - tickFraction * world.tickMinutes) / activity.travelTotal;
-        target = from.lerp(to, Math.max(0, Math.min(1, done)));
+        target = this.alongRoute(from, to, Math.max(0, Math.min(1, done)));
         pose = 'walk';
       } else if (isIndoors(world, c)) {
         // Indoors: hidden in town; parked at the door so leaving looks right.
@@ -403,22 +736,54 @@ export class WorldView3D {
         hidden = true;
       } else {
         const slot = atPlace.get(c.locationId).indexOf(c);
-        target = this.standPoint(c.locationId, slot);
-        if (action?.category === 'rest' && action.id !== 'wait') pose = 'lie';
+        const station = this.stationFor(c, slot);
+        target = station?.pos ?? this.standPoint(c.locationId, slot);
+        tool = activity?.phase === 'perform' ? action?.tool ?? null : null;
+        // Sitting needs something to sit on.
+        if (action?.pose && (action.pose !== 'sit' || station)) pose = action.pose;
+        else if (action?.category === 'rest' && action.id !== 'wait') pose = 'lie';
         else if (action?.category === 'work' && activity) pose = 'work';
         else if (action?.target) pose = 'talk';
         const other = action?.target && activity?.phase === 'perform' ? this.townPeople.positionOf(activity.targetId) : null;
         const place = this.places.get(c.locationId);
-        faceTowards = other ?? (place ? view2(place.pos, target) : null);
+        faceTowards = station?.face ?? other ?? (place ? view2(place.pos, target) : null);
+        if (station) this.swing(c, station, action, t);
       }
+      if (!(pose === 'sit' && !hidden)) target.y = this.terrain.groundY(target.x, target.z);
       const hero = c.controller === 'player';
+      const vibe = activity?.progress?.vibe;
       this.townPeople.update(c, {
+        tool, load, role: jobOf(world, c)?.role ?? null,
         target, pose, hidden, scale, faceTowards, t, dt, direct, stage: stageOf(world, c),
         selected: c.id === selectedId, hero,
-        emoji: activity?.phase === 'perform' ? iconFor(action) : feelingIcon(c),
+        emoji: activity?.phase === 'perform' ? VIBES[vibe] ?? iconFor(action) : load ? LOAD_ICONS[load] : feelingIcon(c),
       });
+      // A tree comes down as its woodcutter shoulders the logs.
+      if (c.carrying && !this.wasCarrying.has(c.id) && this.lastTree.has(c.id)) {
+        const { place, index } = this.lastTree.get(c.id);
+        const tree = place.trees?.[index % place.trees.length];
+        if (tree && tree.userData.fall == null) tree.userData.fall = 0;
+        this.lastTree.delete(c.id);
+      }
+      if (c.carrying) this.wasCarrying.add(c.id);
+      else this.wasCarrying.delete(c.id);
     }
     this.townPeople.prune(seen);
+  }
+
+  /** Chips, dust or chaff each time a tool lands. */
+  swing(c, station, action, t) {
+    if (station.kind === 'treeStand') this.lastTree.set(c.id, station);
+    const view = this.townPeople.views.get(c.id);
+    if (!action?.tool || !view?.group.visible) return;
+    const cycle = Math.floor(swingCycle(t, view.phase));
+    if (view.cycle === cycle) return;
+    view.cycle = cycle;
+    if (view.pos.distanceTo(station.pos) > 0.6) return;
+    const at = view.pos.clone().lerp(station.face, 0.55).setY(view.pos.y + (action.tool === 'hoe' ? 0.4 : 0.9));
+    if (action.tool === 'pick') this.effects.stoneDust(at);
+    else if (action.tool === 'hoe') this.effects.chaff(at);
+    else this.effects.chips(at);
   }
 
   /** Show "· 3 inside" on building labels when the count changes. */
@@ -439,6 +804,7 @@ export class WorldView3D {
     const label = textSprite(text, { size: 40, height: isHome ? 0.017 : 0.026, screen: true });
     const place = this.places.get(loc.id);
     label.position.set(place?.pos.x ?? 0, (place?.height ?? (isHome ? 4 : 10)) + (isHome ? 1.6 : 2.4), place?.pos.z ?? 0);
+    label.visible = this.showLabels !== false;
     label.material.opacity = isHome ? 0.75 : 0.95;
     return label;
   }
@@ -491,6 +857,7 @@ export class WorldView3D {
       model.lamps = [...(model.lamps ?? []), lamp];
     }
     const people = new PeopleLayer(scene, this.kit, this.style, { accent: this.accent, iconTextures: this.iconTextures, iconScale: 0.7 });
+    people.filming = this.showLabels === false;
     scene.environment = this.envMap;
     scene.environmentIntensity = 0.45;
     const post = new PostFX(this.renderer, scene, this.camera, this.preset, { aoRadius: 0.7, indoor: true });
@@ -515,7 +882,7 @@ export class WorldView3D {
     this.camera.position.copy(saved.pos);
     this.controls.target.copy(saved.target);
     this.controls.minDistance = 6;
-    this.controls.maxDistance = 170;
+    this.controls.maxDistance = 210;
     this.onModeChange?.({ inside: null, auto });
   }
 
@@ -583,6 +950,7 @@ export class WorldView3D {
       if (action?.target && !seat) faceTowards = people.positionOf(activity.targetId);
       people.update(c, {
         target, pose, heading, faceTowards, t, dt, direct, stage: stageOf(world, c),
+        role: jobOf(world, c)?.role ?? null,
         appearAt: model.doorPoint(),
         scale: (STAGE_SCALE[stageOf(world, c)] ?? 1) * 0.9,
         selected: c.id === selectedId,
@@ -626,8 +994,15 @@ export class WorldView3D {
     const day = smoothstep(-0.15, 0.3, elevation);
     const dusk = Math.max(0, 1 - Math.abs(elevation) / 0.3) * (elevation > -0.2 ? 1 : 0);
 
+    // Weather rolls in and out over a couple of seconds.
+    this.storm += ((isStormy(this.world) ? 1 : 0) - this.storm) * Math.min(1, dt * 0.9);
+    this.effects.storm = this.storm;
+    const { storm } = this;
+    const flash = this.effects.flash;
+
     const sunDir = new THREE.Vector3(Math.cos(angle) * 80, Math.sin(angle) * 90 + 8, 35).normalize();
-    const horizon = this.sky.update({ day, dusk, sunDir, t, dt });
+    const moonDir = new THREE.Vector3(-Math.cos(angle) * 80, Math.max(12, -Math.sin(angle) * 62), -70).normalize();
+    const horizon = this.sky.update({ day, dusk, sunDir, moonDir, storm, t, dt });
     this.scene.fog.color.copy(horizon);
     this.scene.environmentIntensity = 0.08 + 0.17 * day;
     this.post?.setNight(1 - day);
@@ -637,13 +1012,28 @@ export class WorldView3D {
     // By night the same light becomes a cool moon on the other side of the sky.
     const moon = day < 0.5;
     const skyAngle = moon ? angle + Math.PI : angle;
-    this.sun.position.set(Math.cos(skyAngle) * 80, Math.max(0.35, Math.abs(Math.sin(skyAngle))) * 90 + 8, 35);
-    this.sun.intensity = moon ? 0.55 * (1 - day * 2) + 0.1 : 0.15 + 2.1 * day;
+    // Shadows cover what the camera looks at: crisp up close, the whole
+    // island from afar. Steps (not a smooth change) keep edges from crawling.
+    const reach = this.camera.position.distanceTo(this.controls.target);
+    const size = reach < 22 ? 34 : reach < 55 ? 60 : 92;
+    const centre = size === 92 || this.interior ? ORIGIN : this.controls.target;
+    this.sun.target.position.set(Math.round(centre.x / 4) * 4, 0, Math.round(centre.z / 4) * 4);
+    if (this.shadowSize !== size) {
+      this.shadowSize = size;
+      const c = this.sun.shadow.camera;
+      c.left = c.bottom = -size;
+      c.right = c.top = size;
+      c.updateProjectionMatrix();
+    }
+    this.sun.position.set(Math.cos(skyAngle) * 80, Math.max(0.35, Math.abs(Math.sin(skyAngle))) * 90 + 8, 35).add(this.sun.target.position);
+    this.sun.intensity = (moon ? 0.55 * (1 - day * 2) + 0.1 : 0.15 + 2.1 * day) * (1 - storm * 0.75);
     this.sun.color.set(moon ? '#9db4ff' : dusk > 0.4 ? '#ffc08a' : '#fff4e0');
-    this.hemi.intensity = 0.6 + 0.3 * day;
+    this.hemi.intensity = (0.6 + 0.3 * day) * (1 - storm * 0.3) + flash * 2.2;
     this.hemi.color.copy(this.moonTint).lerp(this.dayTint, day);
-    this.kit.setNight(1 - day);
+    this.kit.setNight(Math.max(1 - day, storm * 0.7));
     this.daylight = day;
+    // White bubbles would bloom into lamps after dark.
+    this.townPeople.iconLight = 0.5 + 0.5 * day;
   }
 
   updateCamera(followId, dt) {
@@ -652,8 +1042,9 @@ export class WorldView3D {
     const pos = id && layer.positionOf(id);
     if (!pos) return;
     const hiddenInTown = !this.interior && !layer.views.get(id)?.group.visible;
-    if (hiddenInTown && followId) return;
-    const goal = pos.clone().setY(this.interior ? 0.6 : 0.8);
+    if (hiddenInTown && (followId || this.cameraMode === 'follow')) return;
+    if (this.cameraMode === 'follow' && !this.interior && this.shoulder != null) return this.glideToShoulder(pos, layer.views.get(id).heading, dt);
+    const goal = pos.clone().setY(this.interior ? 0.6 : pos.y + 0.9);
     const steering = this.steering && performance.now() - this.steering.last < 600;
     const delta = goal.clone().sub(this.controls.target).multiplyScalar(Math.min(1, dt * (steering ? 9 : 3)));
     this.controls.target.add(delta);
@@ -730,8 +1121,7 @@ export class WorldView3D {
     const next = here.clone();
     if (!this.blockedAt(next.clone().setX(next.x + step.x))) next.x += step.x;
     if (!this.blockedAt(next.clone().setZ(next.z + step.z))) next.z += step.z;
-    next.x = Math.max(-72, Math.min(72, next.x));
-    next.z = Math.max(-72, Math.min(72, next.z));
+    if (!this.terrain.walkable(next.x, next.z)) return true; // the edge of the world
     roamTo(world, id, { x: next.x + MAP_CENTER, y: next.z + MAP_CENTER });
     return true;
   }
@@ -773,6 +1163,7 @@ export class WorldView3D {
 
   /** Is a town point inside a building's walls? */
   blockedAt(p) {
+    p = p.clone().setY(0);
     for (const place of this.places.values()) {
       if (!place.footprint || p.distanceTo(place.pos) > place.radius + 2) continue;
       const l = this.worldToLocal(place, p);
@@ -920,6 +1311,7 @@ export class WorldView3D {
   dispose() {
     this.closeInterior();
     this.post?.dispose();
+    this.offBus.forEach((off) => off());
     this.sky.dispose();
     this.envMap.dispose();
     this.resizeObserver.disconnect();
@@ -934,6 +1326,36 @@ export class WorldView3D {
   }
 }
 
+const ORIGIN = new THREE.Vector3();
+
+/** What goes on around the fire, shown as little speech bubbles. */
+const VIBES = { chat: '💬', music: '🎵', trade: '🪙', story: '📖', doze: '💤' };
+const LOAD_ICONS = { logs: '🪵', stone: '🪨', crate: '🧺' };
+
+/** A building type with storeys added by upgrades. */
+function raised(type, level = 1) {
+  if (level <= 1) return type;
+  const up = (n) => (n ?? 1) + (level - 1);
+  return { ...type, exterior: { ...type.exterior, storeys: up(type.exterior.storeys) }, rooms: type.rooms.map((r) => (r.storeys ? { ...r, storeys: up(r.storeys) } : r)) };
+}
+
+/** One tree as a single geometry, its colours baked into the vertices. */
+function treeGeometry(kit, kind) {
+  const g = new THREE.Group();
+  buildTree(kit, g, kind, 0, 0, 1);
+  g.updateMatrixWorld(true);
+  const parts = [];
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld);
+    const n = geo.attributes.position.count;
+    const { r, g: green, b } = o.material.color;
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Array.from({ length: n }, () => [r, green, b]).flat()), 3));
+    parts.push(geo);
+  });
+  return mergeGeometries(parts);
+}
+
 /** An idle person shows how they feel, when they feel strongly. */
 function feelingIcon(c) {
   const e = dominantEmotion(c);
@@ -943,12 +1365,6 @@ function feelingIcon(c) {
 function smoothstep(a, b, x) {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
-}
-
-function distToSegment(p, a, b) {
-  const ab = b.clone().sub(a);
-  const t = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / ab.lengthSq()));
-  return a.clone().add(ab.multiplyScalar(t)).distanceTo(p);
 }
 
 /** A point `from` → beyond `to`, used to face away from a building. */

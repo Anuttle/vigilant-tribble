@@ -4,17 +4,22 @@ import { stageAgeRange, stageOf, ageInYears } from './lifeStages.js';
 import { openJobs, assignJob } from './jobs.js';
 import { distance } from './locations.js';
 import { sleepCapacity } from './buildings/walls.js';
+import { settlementOf } from './settlement.js';
 import { hashString } from '../core/random.js';
+
+/** A tiny founding village: 14 people, most of them able to work. */
+const VILLAGE = [['couple', 'child'], ['couple', 'teen'], ['couple', 'child'], ['couple'], ['adult'], ['adult'], ['adult']];
 
 /**
  * Populate a fresh world with households built from the era's data
  * (names, homes, jobs, life stages). Works for any era.
  */
-export function populateWorld(world, { households = world.era.population.households } = {}) {
+export function populateWorld(world, { households = world.era.population.households, size = 'town' } = {}) {
   const { era, rng } = world;
   const usedSurnames = new Set();
 
-  for (let i = 0; i < households; i++) {
+  const village = size === 'village' ? VILLAGE : null;
+  for (let i = 0; i < (village?.length ?? households); i++) {
     const surname = pickUnique(rng, era.names.surnames, usedSurnames);
     const household = world.addHousehold({
       id: world.newId('h'),
@@ -25,7 +30,7 @@ export function populateWorld(world, { households = world.era.population.househo
       inDebt: false,
     });
     household.homeId = createHome(world, household).id;
-    buildFamily(world, household, rng.weighted(era.population.compositions, (c) => c.weight).members);
+    buildFamily(world, household, village?.[i] ?? rng.weighted(era.population.compositions, (c) => c.weight).members);
     fitHome(world, household);
   }
 
@@ -38,8 +43,12 @@ export function populateWorld(world, { households = world.era.population.househo
     }
   }
 
+  settlementOf(world);
+  fillEssentialJobs(world, people);
+
   // Employment.
   for (const c of rng.shuffle(people)) {
+    if (c.jobId) continue;
     const stage = stageOf(world, c);
     const wantsJob = stage === 'adult' ? 0.85 : stage === 'elder' && !era.retirement ? 0.6 : 0;
     if (!rng.chance(wantsJob)) continue;
@@ -51,6 +60,32 @@ export function populateWorld(world, { households = world.era.population.househo
   for (const c of world.livingCharacters()) c.lastStage = stageOf(world, c);
   world.log = [];
   world.record(`Welcome to ${era.settingName}, ${era.name}.`, { importance: 'major', kind: 'event' });
+}
+
+/** Farmers, builders and the like first, so a new town can sustain itself. */
+function fillEssentialJobs(world, people) {
+  const { era, rng } = world;
+  const essential = era.jobs.filter((j) => j.essential);
+  const pool = rng.shuffle(people.filter((c) => stageOf(world, c) === 'adult'));
+  // One of each before a second of any; half the adults stay free for the rest.
+  for (let round = 1; round <= 2; round++) {
+    for (const job of essential) {
+      if (job.essential < round || (round > 1 && pool.length <= people.length * 0.25)) continue;
+      const i = pool.findIndex((c) => openJobs(world, c).includes(job));
+      if (i >= 0) assignJob(world, pool.splice(i, 1)[0], job);
+    }
+  }
+}
+
+/** Free ground for a home, or null when the area is full. */
+export function findHomeSpot(world, { gap = 10, tries = 120 } = {}) {
+  const { area } = world.era.homes;
+  const others = [...world.locations.values()];
+  for (let i = 0; i < tries; i++) {
+    const spot = { x: world.rng.int(area.x[0], area.x[1]), y: world.rng.int(area.y[0], area.y[1]) };
+    if (others.every((o) => distance(o, spot) > gap)) return spot;
+  }
+  return null;
 }
 
 function createHome(world, household) {
@@ -99,7 +134,7 @@ function fitHome(world, household) {
  *   'couple' / 'elderCouple' — two partners
  * Children are linked to the first adult(s) in the household as parents.
  */
-function buildFamily(world, household, members) {
+export function buildFamily(world, household, members) {
   const { era, rng } = world;
   const parents = [];
 

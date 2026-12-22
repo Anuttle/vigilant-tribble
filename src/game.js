@@ -8,10 +8,10 @@ import { getEra } from './eras/index.js';
  * Composition root: the one place that wires engine + rules + era together.
  * The browser UI, the headless runner and the tests all start here.
  */
-export function createGame({ eraId = 'modern', seed = Date.now(), households } = {}) {
+export function createGame({ eraId = 'modern', seed = Date.now(), households, size } = {}) {
   const era = getEra(eraId);
   const world = new World({ era, seed });
-  populateWorld(world, { households });
+  populateWorld(world, { households, size });
   return { world, sim: buildSimulation(world) };
 }
 

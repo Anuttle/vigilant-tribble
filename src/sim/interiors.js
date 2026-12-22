@@ -27,12 +27,18 @@ export function buildingTypeOf(world, location) {
 export function isIndoors(world, c) {
   if (c.activity?.phase === 'travel') return false;
   if (c.position) return Boolean(c.position.inside);
+  if (isOutsideWork(world, c)) return false;
   return Boolean(buildingTypeOf(world, world.locations.get(c.locationId))?.indoor);
 }
 
-/** Living characters present at a location (travellers are on the road). */
+/** Doing something around the outside of a place (building it, patrolling past). */
+function isOutsideWork(world, c) {
+  return c.activity?.phase === 'perform' && Boolean(world.era.actionsById[c.activity.actionId]?.outside);
+}
+
+/** Living characters inside a location (travellers are on the road). */
 export function occupantsOf(world, locationId) {
-  return world.livingCharacters().filter((c) => c.locationId === locationId && c.activity?.phase !== 'travel');
+  return world.livingCharacters().filter((c) => c.locationId === locationId && c.activity?.phase !== 'travel' && !isOutsideWork(world, c));
 }
 
 /** Seats already taken at a location: "furnitureId#seat" keys, plus who is on each piece. */
@@ -75,7 +81,7 @@ function freeSeat(piece, taken, { staff }) {
 export function assignSpot(world, actor, action, target = null, pinnedId = null) {
   const location = world.locations.get(actor.locationId);
   const type = buildingTypeOf(world, location);
-  if (!type || !action) return null;
+  if (!type || !action || (action.outside && type.indoor)) return null;
   const taken = takenSeats(world, location.id, actor);
 
   // The player picked this very object: use it (or what it's used from, like
@@ -177,6 +183,7 @@ export function whereLabel(world, c) {
   const location = world.locations.get(c.locationId);
   const type = buildingTypeOf(world, location);
   const detail = describeSpot(world, c);
+  if (type?.indoor && !isIndoors(world, c)) return `Outside ${location?.name ?? '?'}`;
   const prefix = type?.indoor ? 'Inside' : 'At';
   return `${prefix} ${location?.name ?? '?'}${detail ? ` · ${detail}` : ''}`;
 }

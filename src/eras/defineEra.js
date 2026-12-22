@@ -100,7 +100,7 @@ export function validateEra(era) {
   }
   for (const job of era.jobs ?? []) {
     const type = types[era.locationsById[job.locationId]?.building];
-    if (!type) continue;
+    if (!type || job.trips) continue; // trip jobs have no fixed station
     const staffed = type.rooms.flatMap((r) => r.furniture).filter((p) => p.def.staff);
     if (!staffed.length) problems.push(`job "${job.id}": building "${type.id}" has no work stations`);
     if (job.station && !staffed.some((p) => p.kind === job.station)) {
@@ -112,7 +112,7 @@ export function validateEra(era) {
   const special = new Set(['here', 'home', 'work', 'school', 'target']);
   const tags = new Set(era.locations.flatMap((l) => l.tags ?? []));
   for (const a of era.actions) {
-    if (!special.has(a.where) && !tags.has(a.where)) problems.push(`action "${a.id}" needs a location tagged "${a.where}"`);
+    if (typeof a.where !== 'function' && !a.optionalPlace && !special.has(a.where) && !tags.has(a.where)) problems.push(`action "${a.id}" needs a location tagged "${a.where}"`);
     for (const skill of Object.keys(a.skills ?? {})) if (!(skill in era.skills)) problems.push(`action "${a.id}" uses unknown skill "${skill}"`);
     for (const kind of a.objects ?? []) if (!era.buildings.furniture[kind]) problems.push(`action "${a.id}" uses unknown object "${kind}"`);
   }

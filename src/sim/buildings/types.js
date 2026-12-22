@@ -375,7 +375,7 @@ export const BUILDING_TYPES = {
     category: 'outdoors',
     model: 'forest',
     indoor: false,
-    rooms: [{ id: 'wood', label: 'Woodland', x: 0, z: 0, w: 14, d: 12, floor: 'grass', entry: true, door: 7, furniture: [f('clearing', 7, 6), f('lawn', 7, 6)] }],
+    rooms: [{ id: 'wood', label: 'Woodland', x: 0, z: 0, w: 14, d: 12, floor: 'grass', entry: true, door: 7, furniture: [f('clearing', 7, 6), f('lawn', 7, 6), f('treeStand', 7, 6)] }],
   },
   riverbank: {
     label: 'Riverbank',
@@ -386,6 +386,50 @@ export const BUILDING_TYPES = {
   },
 
   // Fallback for unknown places and old saves.
+  // ---- settlement: resources, storage, the gathering place, building sites
+  plaza: {
+    label: 'Town plaza',
+    category: 'outdoors',
+    model: 'plaza',
+    indoor: false,
+    rooms: [{ id: 'ground', label: 'Town plaza', x: 0, z: 0, w: 18, d: 16, floor: 'grass', entry: true, door: 9, furniture: [f('campfire', 9, 8), f('dancingGreen', 9, 8), f('bench', 2, 14, 2), f('bench', 16, 14, 2)] }],
+  },
+  storehouse: {
+    label: 'Storehouse',
+    category: 'work',
+    model: 'storehouse',
+    indoor: false,
+    rooms: [{ id: 'ground', label: 'Storehouse', x: 0, z: 0, w: 12, d: 9, floor: 'grass', entry: true, door: 6, furniture: [f('stockpile', 6, 6)] }],
+  },
+  sawmill: {
+    label: 'Lumber mill',
+    category: 'work',
+    model: 'sawmill',
+    indoor: false,
+    rooms: [{ id: 'ground', label: 'Lumber mill', x: 0, z: 0, w: 10, d: 8, floor: 'grass', entry: true, door: 5, furniture: [f('sawbench', 5, 5)] }],
+  },
+  quarry: {
+    label: 'Quarry',
+    category: 'work',
+    model: 'quarry',
+    indoor: false,
+    rooms: [{ id: 'ground', label: 'Quarry', x: 0, z: 0, w: 16, d: 12, floor: 'grass', entry: true, door: 8, furniture: [f('rockFace', 8, 6)] }],
+  },
+  site: {
+    label: 'Building site',
+    category: 'work',
+    model: 'site',
+    indoor: false,
+    rooms: [{ id: 'ground', label: 'Building site', x: 0, z: 0, w: 10, d: 8, floor: 'grass', entry: true, door: 5, furniture: [f('scaffold', 5, 4)] }],
+  },
+  crater: {
+    label: 'Crater',
+    category: 'outdoors',
+    model: 'crater',
+    indoor: false,
+    rooms: [{ id: 'ground', label: 'Crater', x: 0, z: 0, w: 14, d: 14, floor: 'grass', entry: true, door: 7, furniture: [f('craterRim', 7, 7)] }],
+  },
+
   generic: {
     label: 'Building',
     category: 'other',

@@ -25,7 +25,7 @@ function storage() {
   }
 }
 
-async function startGame(game) {
+async function startGame(game, { film = false } = {}) {
   const View3D = await view3dReady;
   view?.destroy();
   view = new GameView(app, game, {
@@ -44,6 +44,7 @@ async function startGame(game) {
       else view.toast('No saved game yet.', 'warn');
     },
     onMenu: showMenu,
+    film,
     quality: readQuality(),
     onQuality: (q) => {
       try {
@@ -102,19 +103,31 @@ function showMenu() {
           </div>`,
         ).join('')}
       </div>
+      <div class="film-start">
+        <strong>🎬 Film a miniature society</strong>
+        <span>A founding village of 14 on a floating island. They gather, build and grow on their own while you direct the camera.</span>
+        <div>${ERAS.map((era) => `<button data-film-era="${era.id}" style="--accent:${era.theme?.accent}">${esc(era.settingName)}, ${formatYear(era.startYear)}</button>`).join('')}</div>
+      </div>
       <label class="seed">World seed <input id="seed" placeholder="random" autocomplete="off"></label>
     </div>`;
 
   app.querySelector('[data-continue]')?.addEventListener('click', () => startGame(loadGame(saved)));
   app.querySelectorAll('[data-era]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      const seed = app.querySelector('#seed').value.trim() || Date.now();
-      startGame(createGame({ eraId: btn.dataset.era, seed }));
-    }),
+    btn.addEventListener('click', () => startGame(createGame({ eraId: btn.dataset.era, seed: chosenSeed() }))),
   );
+  app.querySelectorAll('[data-film-era]').forEach((btn) => btn.addEventListener('click', () => startFilm(btn.dataset.filmEra, chosenSeed())));
 }
 
-showMenu();
+const chosenSeed = () => app.querySelector('#seed')?.value.trim() || Date.now();
+
+function startFilm(eraId, seed) {
+  return startGame(createGame({ eraId, seed, size: 'village' }), { film: true });
+}
+
+// The single-file build opens straight into film mode (see tools/bundle.js).
+const { film } = document.documentElement.dataset;
+if (film) startFilm(film, Date.now());
+else showMenu();
 
 // Debug handle for the browser console: __lifelines.view.world, etc.
 window.__lifelines = {

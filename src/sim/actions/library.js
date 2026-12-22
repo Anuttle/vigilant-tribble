@@ -213,6 +213,7 @@ export function workAction({ id = 'work', label = 'Go to work', needs = { energy
     available: ({ world, actor }) => {
       const job = jobOf(world, actor);
       if (!job) return 'no job';
+      if (job.trips) return 'works out and about';
       if (actor.lastWorkDay === world.clock.day) return 'already worked today';
       if (!isShiftTime(world, job)) return 'not during working hours';
       if (minutesLeftInShift(world, job) < 40) return 'shift is nearly over';

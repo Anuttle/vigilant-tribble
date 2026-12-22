@@ -42,6 +42,7 @@ export function createCharacter(world, spec) {
     controller: 'ai',
     queue: [],
     position: null,
+    carrying: null,
     memories: [],
     moodlets: [],
     pregnancy: null,

@@ -23,7 +23,7 @@ export class MapView {
     this.svg = svg;
     this.world = world;
     this.dots = new Map();
-    svg.setAttribute('viewBox', '-4 -4 108 108');
+    svg.setAttribute('viewBox', '-24 -4 146 108');
     svg.innerHTML = `<g class="places"></g><g class="people"></g>`;
     this.placesLayer = svg.querySelector('.places');
     this.peopleLayer = svg.querySelector('.people');
@@ -31,6 +31,7 @@ export class MapView {
   }
 
   drawPlaces() {
+    this.placeVersion = this.world.settlement?.version;
     const html = [...this.world.locations.values()]
       .map((loc) => {
         const home = loc.type === 'home';
@@ -84,6 +85,8 @@ export class MapView {
   }
 
   render({ selectedId }) {
+    // The town grows: redraw when a place appears or changes.
+    if (this.placeVersion !== this.world.settlement?.version) this.drawPlaces();
     const slots = new Map();
     const seen = new Set();
     for (const c of this.world.livingCharacters()) {

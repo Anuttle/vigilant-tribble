@@ -14,6 +14,10 @@ The town is a **3D world**. Low-poly characters walk between buildings, wave the
 
 **Buildings are built from their floor plans.** The outside of every house, shop and church is worked out from the same rooms people walk around inside: an L-shaped plan gives an L-shaped bungalow with a porch in the corner, a byre gets a lower roof than the longhouse it belongs to, a tower rises over its lobby. The front door is where the plan's door is, windows sit on the outside walls of real rooms (small ones for bathrooms), and the chimney stands over the hearth or stove. Roofs come in gable, hip, thatch, lean-to and flat styles, with porches, gardens, columns, domes, belfries, jettied upper floors, half-timbering, battlements and shop signs carrying each place's name. Homes come in several layouts (house or bungalow today; cottage, longhouse or croft in 1350), and each household gets one with a bed for everybody.
 
+**The town builds itself.** It sits on a floating island with hills, a river with waterfalls, a quarry, woods, farmland and a central square. Lumberjacks fell trees, quarry workers cut stone and farmers harvest crops, and they carry it all back to the storehouse, whose piles show the real stock. When there's enough wood and stone, builders put up scaffolding and raise a new home (families move in) or add a storey to an old one. Guards patrol, explorers make discoveries, and in the evening people gather round the campfire to talk, play music and doze. Storms, meteors, baby booms and festivals can happen or be triggered.
+
+**Film mode** (<kbd>F</kbd>, or **🎬 Film a miniature society** on the menu) fills the screen with the world for recording video. It has three cameras (free orbit, a cinematic auto-director, and a follow-cam with a bio card for whoever you click), a 0×/1×/2×/5× time slider, event buttons, a live ticker, and <kbd>H</kbd> to hide every menu.
+
 It starts in the **modern day** and is built to work back through history. **Medieval England (1350)** is already playable. It reuses the same engine, to show that adding an era is mostly data.
 
 ## Run it
@@ -21,6 +25,7 @@ It starts in the **modern day** and is built to work back through history. **Med
 ```bash
 npm start          # http://localhost:5173  (no npm dependencies, Node 20+; the browser loads Three.js from a CDN)
 npm test           # engine, era, lifecycle and possession tests
+npm run bundle     # the whole game in one file you can double-click: dist/lifelines.html (opens in film mode)
 npm run sim -- --era medieval --days 30 --seed oakhurst   # headless run, prints the story
 ```
 
@@ -38,6 +43,7 @@ npm run sim -- --era medieval --days 30 --seed oakhurst   # headless run, prints
 | Double-click a person | Zoom the camera to them |
 | Double-click a building · **🏢 Look inside…** | See inside it (cut-away view); **⬅ Back to town** to leave |
 | 🎥 Follow | Camera follows the character you control (on by default) |
+| <kbd>F</kbd> · 🎬 Film | Film mode on/off. In it: <kbd>H</kbd> hide or show the UI, <kbd>C</kbd> next camera, <kbd>Space</kbd> pause, <kbd>0</kbd> <kbd>1</kbd> <kbd>2</kbd> <kbd>5</kbd> speed, click someone to follow them |
 | ✨ Quality | Graphics quality: Auto, High, Medium or Low (remembered) |
 
 While you're in control, you choose actions from the palette. Social actions ask you to pick a person. Your character's own wishes are shown as 💡 suggestions (from the same AI that runs everyone else). Toggle **Do it now** to interrupt the current activity. Toggle **act on their own** to let the AI fill in when you haven't queued anything. If your character dies, you choose an heir, or anyone else, to carry on as.
@@ -55,6 +61,10 @@ src/
     interiors.js         who sits where: picks a free, suitable seat when an activity starts
     objects.js           world objects: what each one offers, who may use it, wear and repairs
     roaming.js           walking a character by hand: free positions, doors, walls and furniture
+    settlement.js        shared stock of wood, stone and food; building projects and town growth
+    drama.js             storms, meteors, baby booms, festivals, friendship milestones
+    drive.js             Work Drive, from energy, mood and temperament
+    actions/settlement.js  gather, haul, build, patrol, explore, campfire: actions and the jobs that use them
     actions/engine.js    runs any action definition (validate → travel → perform → complete)
     actions/library.js   reusable action factories (meals, sleep, work, school, social...)
     ai/utility.js        utility AI: scores every possible (action, target) option
@@ -112,6 +122,8 @@ Key design decisions:
    Give actions feelings with `mood: feel(emotion, label, value, hours)`, or `outcomes` for chancy results. Anything with `objects` shows up in those objects' menus.
 4. Register it in `src/eras/index.js` (and remove it from `PLANNED_ERAS`).
 5. Run `npm test`. Every registered era is automatically put through a 60-day health check (no starvation, no population collapse, decent mood), and `defineEra` reports problems like missing location tags, unknown skills, unknown building types or objects, a job station that isn't in its building, or the lack of a free meal.
+
+An era opts into town growth by adding places tagged `gathering`, `storage`, `timber`, `quarry` and `farm`, the jobs from `settlementJobs()` and the actions from `settlementActions()`. `terrain: { river, bridges }` shapes its island and `growth` overrides costs and limits (defaults in `sim/settlement.js`).
 
 ### Roadmap
 

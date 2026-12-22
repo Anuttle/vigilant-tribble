@@ -95,10 +95,18 @@ export const FURNITURE = {
   danceFloor: { label: 'the dance floor', size: [3.6, 3], height: 0.03, seats: 6, layout: 'spread', pose: 'dance', uses: ['drinks', 'nightlife'] },
 
   // ---- outdoor areas
-  cropRows: { label: 'the crop rows', size: [14, 10], height: 0.02, staff: 8, seats: 0, layout: 'spread', staffPose: 'work', uses: [] },
+  cropRows: { label: 'the crop rows', size: [14, 10], height: 0.02, staff: 8, seats: 8, layout: 'spread', pose: 'work', staffPose: 'work', uses: ['farmCrops'] },
   clearing: { label: 'the undergrowth', size: [12, 10], height: 0.02, seats: 8, layout: 'spread', pose: 'work', uses: ['forage', 'outdoors'] },
   shallows: { label: 'the shallows', size: [10, 4], height: 0.02, seats: 6, layout: 'spread', pose: 'bathe', uses: ['riverBath', 'hygiene'] },
   lawn: { label: 'the green', size: [10, 8], height: 0.02, seats: 10, layout: 'spread', pose: 'stand', uses: ['park', 'jog', 'playMud', 'archery', 'social', 'outdoors'] },
+  treeStand: { label: 'the standing timber', size: [12, 10], height: 0.02, seats: 8, layout: 'spread', pose: 'work', uses: ['chopWood', 'fetchTimber'] },
+  rockFace: { label: 'the rock face', size: [12, 6], height: 0.02, seats: 8, layout: 'spread', pose: 'work', uses: ['mineStone'] },
+  stockpile: { label: 'the stockpile', size: [8, 4], height: 0.6, seats: 6, layout: 'spread', pose: 'work', uses: ['deliver'] },
+  sawbench: { label: 'the saw bench', size: [4, 2], height: 0.9, seats: 4, layout: 'spread', pose: 'work', uses: ['sawPlanks'] },
+  campfire: { label: 'the campfire', size: [6, 6], height: 0.3, seats: 16, layout: 'spread', pose: 'sit', uses: ['campfire', 'social'] },
+  dancingGreen: { label: 'the square', size: [14, 12], height: 0.02, seats: 40, layout: 'spread', pose: 'dance', uses: ['festival'] },
+  scaffold: { label: 'the scaffolding', size: [8, 6], height: 0.02, seats: 8, layout: 'spread', pose: 'work', uses: ['build'] },
+  craterRim: { label: 'the crater', size: [10, 10], height: 0.02, seats: 12, layout: 'spread', pose: 'stand', uses: ['visitCrater', 'outdoors'] },
   playground: { label: 'the playground', size: [5, 4], height: 0.02, seats: 6, layout: 'spread', pose: 'play', uses: ['playground', 'playMud'] },
 };
 

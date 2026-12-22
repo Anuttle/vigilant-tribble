@@ -1,4 +1,6 @@
 import { MapView } from './mapView.js';
+import { FilmHud } from './filmHud.js';
+import { workDrive } from '../sim/drive.js';
 import { esc, formatDuration, householdColor, needColor, CATEGORY_LABELS, OBJECT_ICONS, setHTML } from './format.js';
 import { NEEDS, NEED_IDS } from '../sim/needs.js';
 import { moodScore, moodLabel, dominantEmotion, activeMoodlets, EMOTIONS } from '../sim/mood.js';
@@ -25,7 +27,8 @@ const PANEL_INTERVAL_MS = 200;
 const MOVE_KEYS = { w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right' };
 
 export class GameView {
-  constructor(root, game, { onSave, onLoad, onMenu, onQuality, quality = 'auto', create3D = null }) {
+  constructor(root, game, { onSave, onLoad, onMenu, onQuality, quality = 'auto', create3D = null, film = false }) {
+    this.startInFilm = film;
     this.quality = quality;
     this.root = root;
     this.world = game.world;
@@ -62,6 +65,7 @@ export class GameView {
           ${['⏸', '▶', '▶▶', '▶▶▶'].map((s, i) => `<button data-speed="${i}" title="Hotkey ${i === 0 ? 'Space' : i}">${s}</button>`).join('')}
         </div>
         <div class="menu-buttons">
+          <button data-cmd="film" title="Full-screen world with camera tools for recording video (F)">🎬 Film</button>
           <button data-cmd="save">💾 Save</button>
           <button data-cmd="load">📂 Load</button>
           <button data-cmd="menu">🏠 Eras</button>
@@ -141,15 +145,41 @@ export class GameView {
 
     this.running = true;
     this.lastFrame = performance.now();
+    if (this.startInFilm) this.setFilm(true);
     requestAnimationFrame((t) => this.frame(t));
     this.renderPanels(true);
+  }
+
+  /** Film mode: full-screen world under a small overlay (see filmHud.js). */
+  setFilm(on) {
+    if (on === Boolean(this.film)) return;
+    if (!on) {
+      this.film.destroy();
+      this.film = null;
+      return this.renderPanels(true);
+    }
+    if (this.viewMode !== '3d') {
+      if (!this.callbacks.create3D) return this.toast('Film mode needs 3D graphics, which are not available here.', 'warn');
+      this.viewMode = '3d';
+      this.createWorldView();
+    }
+    // Everyone lives their own life on film.
+    const hero = this.world.possessedCharacters()[0];
+    if (hero) release(this.world, hero.id);
+    this.closeModal();
+    this.film = new FilmHud(this.root, this.world, {
+      getView: () => this.worldView,
+      setSpeed: () => (this.accumulator %= 1),
+      onExit: () => this.setFilm(false),
+      onMenu: () => this.callbacks.onMenu(),
+    });
   }
 
   /** Build the 3D view (or the 2D map as a fallback). Both share one interface. */
   createWorldView() {
     this.worldView?.dispose();
     const host = this.root.querySelector('#worldHost');
-    const onSelect = (id) => this.select(id);
+    const onSelect = (id) => (this.film ? this.film.follow(id) : this.select(id));
     // Looking inside a building by hand stops the camera chasing the player.
     const onModeChange = ({ auto }) => {
       if (!auto) this.follow = false;
@@ -158,7 +188,7 @@ export class GameView {
     this.worldView = null;
     if (this.viewMode === '3d' && this.callbacks.create3D) {
       try {
-        const onObject = (ref) => this.openObjectMenu(ref);
+        const onObject = (ref) => !this.film && this.openObjectMenu(ref);
         this.worldView = this.callbacks.create3D(host, this.world, { onSelect, onModeChange, onObject, quality: this.quality });
         this.worldView.onQualityChange = () => this.renderPanels(true);
       } catch (err) {
@@ -172,6 +202,8 @@ export class GameView {
   }
 
   destroy() {
+    this.film?.destroy();
+    this.film = null;
     this.worldView?.dispose();
     this.running = false;
     this.root.removeEventListener('click', this.onClick);
@@ -188,7 +220,7 @@ export class GameView {
     const dt = Math.min(0.25, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     if (!this.modal) {
-      this.accumulator += dt * SPEEDS[this.speed];
+      this.accumulator += dt * (this.film ? this.film.rate() : SPEEDS[this.speed]);
       while (this.accumulator >= 1) {
         this.sim.tick();
         this.accumulator -= 1;
@@ -197,11 +229,16 @@ export class GameView {
     const hero = this.world.possessedCharacters()[0];
     this.steerHero(hero, dt);
     this.worldView.render({
-      selectedId: this.selectedId,
+      selectedId: this.film ? this.film.selectedId : this.selectedId,
       followId: this.follow && hero ? hero.id : null,
-      tickFraction: this.modal || this.speed === 0 ? 0 : this.accumulator,
+      tickFraction: Math.min(1, this.accumulator),
     });
-    if (now - this.lastPanelRender > PANEL_INTERVAL_MS) this.renderPanels();
+    if (now - this.lastPanelRender > PANEL_INTERVAL_MS) {
+      if (this.film) {
+        this.lastPanelRender = now;
+        this.film.render();
+      } else this.renderPanels();
+    }
     requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -244,7 +281,11 @@ export class GameView {
   }
 
   handleKey(e) {
-    if (e.target.matches('input, textarea, select')) return;
+    if (e.target.matches('input:not([type=range]), textarea, select')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (this.film?.handleKey(e)) return;
+    if (e.key.toLowerCase() === 'f') return this.setFilm(!this.film);
+    if (this.film) return;
     const move = MOVE_KEYS[e.key.toLowerCase()];
     if (move) {
       if (e.key.startsWith('Arrow')) e.preventDefault();
@@ -292,6 +333,9 @@ export class GameView {
           this.toast(`You are now ${fullName(world.getCharacter(this.selectedId))}.`);
         }
         break;
+      case 'film':
+        this.setFilm(true);
+        return;
       case 'view':
         this.viewMode = data.mode;
         this.createWorldView();
@@ -560,6 +604,7 @@ export class GameView {
   }
 
   toast(text, kind = 'info') {
+    if (this.film) return this.film.note(text);
     const el = document.createElement('div');
     el.className = `toast ${kind}`;
     el.textContent = text;
@@ -675,7 +720,7 @@ export class GameView {
       return { ...none, top: `<div class="empty"><h2>${esc(world.era.settingName)}, ${formatYear(world.era.startYear)}</h2>
         <p>${esc(world.era.blurb ?? '')}</p>
         <p>Select a person to see their life. Take control of anyone, anytime: they keep their needs, relationships and history; you just make the choices.</p>
-        <ul class="keys"><li><kbd>Space</kbd> pause / resume</li><li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed</li><li><kbd>P</kbd> take control of selected</li><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk (<kbd>Shift</kbd> runs), through front doors too</li><li><kbd>E</kbd> use what's in front of you (or click any object)</li><li><kbd>Esc</kbd> release control</li></ul></div>` };
+        <ul class="keys"><li><kbd>Space</kbd> pause / resume</li><li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> speed</li><li><kbd>P</kbd> take control of selected</li><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk (<kbd>Shift</kbd> runs), through front doors too</li><li><kbd>E</kbd> use what's in front of you (or click any object)</li><li><kbd>Esc</kbd> release control</li><li><kbd>F</kbd> film mode: clean, cinematic, full screen</li></ul></div>` };
     }
     if (!c.alive) {
       return { ...none, top: `<h2>${esc(fullName(c))}</h2><p class="muted">Died on day ${c.diedOnDay + 1} (${esc(c.causeOfDeath)}).</p>`, bottom: this.relationshipsHTML(c) + this.memoriesHTML(c) };
@@ -715,7 +760,7 @@ export class GameView {
         <div class="muted">📍 ${esc(whereLabel(world, c))}</div>
       </div>
       <h3>Needs</h3>
-      <div class="needs">${NEED_IDS.map((id) => `<div class="need"><span>${NEEDS[id].icon} ${NEEDS[id].label}</span><div class="bar"><div style="width:${Math.round(c.needs[id])}%;background:${needColor(c.needs[id])}"></div></div></div>`).join('')}</div>
+      <div class="needs">${NEED_IDS.map((id) => `<div class="need"><span>${NEEDS[id].icon} ${NEEDS[id].label}</span><div class="bar"><div style="width:${Math.round(c.needs[id])}%;background:${needColor(c.needs[id])}"></div></div></div>`).join('')}<div class="need" title="How much they feel like working: energy, mood and temperament"><span>💪 Work Drive</span><div class="bar"><div style="width:${workDrive(world, c)}%;background:${needColor(workDrive(world, c))}"></div></div></div></div>
       ${this.feelingsHTML(c)}`;
     const bottom = `
       <h3>Skills</h3>

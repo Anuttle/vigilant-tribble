@@ -15,6 +15,7 @@ export function killCharacter(world, character, cause = 'old age') {
   character.activity = null;
   character.queue = [];
   character.jobId = null;
+  character.carrying = null;
   character.controller = 'ai';
 
   const partner = world.getCharacter(character.partnerId);

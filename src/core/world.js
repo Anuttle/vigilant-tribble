@@ -35,6 +35,8 @@ export class World {
     this.log = [];
     /** Per-object state ("locationId/furnitureId" -> { broken }) for world objects. */
     this.objects = {};
+    /** Shared stock, building projects, weather (see sim/settlement.js). */
+    this.settlement = null;
     this.nextId = 1;
     this.settings = {
       /** When a possessed character has nothing queued, let the AI fill in. */
@@ -127,6 +129,7 @@ export class World {
       households: [...this.households.values()],
       characters: [...this.characters.values()],
       objects: this.objects,
+      settlement: this.settlement,
       log: this.log.slice(-200),
     };
   }
@@ -145,10 +148,12 @@ export class World {
     world.clock = SimClock.fromJSON(data.clock);
     world.nextId = data.nextId;
     world.settings = { ...world.settings, ...data.settings };
-    world.locations = new Map(data.locations.map((l) => [l.id, l]));
+    // Places the era has gained since the save was made are added in.
+    world.locations = new Map([...data.locations, ...era.locations.filter((l) => !data.locations.some((d) => d.id === l.id)).map((l) => ({ ...l }))].map((l) => [l.id, l]));
     world.households = new Map(data.households.map((h) => [h.id, h]));
     world.characters = new Map(data.characters.map((c) => [c.id, c]));
     world.objects = data.objects ?? {};
+    world.settlement = data.settlement ?? null;
     world.log = data.log ?? [];
     return world;
   }

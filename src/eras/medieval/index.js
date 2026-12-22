@@ -21,6 +21,7 @@ import { addMoodlet } from '../../sim/mood.js';
 import { stageOf } from '../../sim/lifeStages.js';
 import { applyNeedDeltas } from '../../sim/needs.js';
 import { killCharacter } from '../../sim/death.js';
+import { settlementActions, settlementJobs } from '../../sim/actions/settlement.js';
 
 const MON_SAT = [0, 1, 2, 3, 4, 5];
 const SUNDAY = [6];
@@ -86,15 +87,27 @@ export const medieval = defineEra({
     { id: 'smithy', name: 'The Smithy', icon: '⚒️', building: 'smithy', x: 36, y: 34, tags: ['work'] },
     { id: 'market', name: 'Market Square', icon: '🧺', building: 'marketSquare', x: 58, y: 30, tags: ['shop', 'social', 'work'] },
     { id: 'mill', name: 'Water Mill', icon: '🌀', building: 'mill', x: 8, y: 38, tags: ['work'] },
-    { id: 'fields', name: 'Common Fields', icon: '🌾', building: 'farmland', x: 88, y: 44, tags: ['work', 'outdoors'] },
-    { id: 'forest', name: 'Hollow Wood', icon: '🌲', building: 'woodland', x: 70, y: 50, tags: ['forage', 'outdoors'] },
+    { id: 'fields', name: 'Common Fields', icon: '🌾', building: 'farmland', x: 88, y: 44, tags: ['work', 'outdoors', 'farm'] },
+    { id: 'forest', name: 'Hollow Wood', icon: '🌲', building: 'woodland', x: 70, y: 50, tags: ['forage', 'outdoors', 'timber'] },
     { id: 'river', name: 'Riverbank', icon: '🏞️', building: 'riverbank', x: 6, y: 74, tags: ['bathing', 'outdoors'] },
+    { id: 'green', name: 'Village Green', icon: '🔥', building: 'plaza', x: 34, y: 52, tags: ['gathering'] },
+    { id: 'barn', name: 'Tithe Barn', icon: '📦', building: 'storehouse', x: 53, y: 50, tags: ['storage', 'work'] },
+    { id: 'sawpit', name: 'Sawyers’ Mill', icon: '🪚', building: 'sawmill', x: 106, y: 26, tags: ['sawmill', 'work'] },
+    { id: 'quarry', name: 'Greystone Quarry', icon: '⛏️', building: 'quarry', x: -15, y: 54, tags: ['quarry', 'work'] },
   ],
+  terrain: { river: [[8, -40], [1, -14], [-3, 10], [3, 38], [0, 56], [5, 74], [-2, 96], [3, 140]], bridges: [54] },
   homes: { icon: '🛖', building: 'cottage', buildings: ['cottage', 'longhouse', 'croft'], labels: ['Cottage', 'Croft', 'Hut', 'Longhouse'], area: { x: [18, 94], y: [60, 93] } },
   school: null,
 
   jobs: [
-    { id: 'farmer', title: 'Farmer', locationId: 'fields', wage: 0.9, skill: 'farming', hours: [6, 16], days: MON_SAT, slots: 6, minAge: 12, station: 'cropRows' },
+    ...settlementJobs({
+      wage: 0.95,
+      minAge: 12,
+      skills: { farm: 'farming', strength: 'fitness', wits: 'letters' },
+      places: { farm: 'fields', timber: 'forest', quarry: 'quarry', storage: 'barn', gathering: 'green', sawmill: 'sawpit' },
+      titles: { lumberjack: 'Woodcutter', quarryman: 'Quarryman', builder: 'Carpenter', guard: 'Watchman', explorer: 'Pathfinder' },
+      hours: [6, 16],
+    }),
     { id: 'blacksmith', title: 'Blacksmith', locationId: 'smithy', wage: 1.5, skill: 'smithing', hours: [7, 17], days: MON_SAT, slots: 1, station: 'anvil' },
     { id: 'apprentice', title: 'Apprentice Smith', locationId: 'smithy', wage: 0.4, skill: 'smithing', hours: [7, 17], days: MON_SAT, slots: 1, minAge: 12, station: 'anvil' },
     { id: 'miller', title: 'Miller', locationId: 'mill', wage: 1.2, skill: 'farming', hours: [6, 16], days: MON_SAT, slots: 1, station: 'millstone' },
@@ -111,6 +124,7 @@ export const medieval = defineEra({
   },
 
   actions: [
+    ...settlementActions({ chop: 'Fell timber', farm: 'Work the strips', mine: 'Quarry stone', patrol: 'Keep the watch', explore: 'Walk the wilds', campfire: 'Sit round the bonfire', festival: 'Make merry on the green' }),
     // needs
     sleepAction({ label: 'Sleep' }),
     napAction({ label: 'Doze by the hearth' }),

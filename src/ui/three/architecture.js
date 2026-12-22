@@ -857,7 +857,8 @@ const FEATURES = {
   waterwheel(info) {
     const { k, g } = info;
     const b = info.main;
-    const water = k.box(g, 3, 0.05, 14, k.mat('#4a90c2', { roughness: 0.15, metalness: 0.2 }), b.lx1 + 1.8, 0.01, b.cz);
+    const water = k.box(g, 1.5, 0.05, 5, k.mat('#4a90c2', { roughness: 0.15, metalness: 0.2 }), b.lx1 + 0.95, 0.03, b.cz);
+    for (const s of [-1, 1]) k.box(g, 0.2, 0.18, 5.2, '#8f8b82', b.lx1 + 0.95 + s * 0.85, 0, b.cz); // the millrace
     water.castShadow = false;
     const wheel = new THREE.Group();
     wheel.position.set(b.lx1 + 0.9, 2.2, b.cz);

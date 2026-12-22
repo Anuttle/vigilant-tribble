@@ -60,6 +60,11 @@ export class Sky {
     this.dome.renderOrder = -1;
     this.dome.frustumCulled = false;
     scene.add(this.dome);
+    // A real moon, opposite the sun.
+    this.moon = new THREE.Mesh(new THREE.IcosahedronGeometry(9, 2), new THREE.MeshBasicMaterial({ map: moonTexture(), color: '#ffffff', fog: false, transparent: true, depthWrite: false, toneMapped: false }));
+    this.moon.userData.noAO = true;
+    this.moon.renderOrder = -1;
+    scene.add(this.moon);
     this.clouds = this.buildClouds(scene);
   }
 
@@ -69,7 +74,7 @@ export class Sky {
     const geo = new THREE.IcosahedronGeometry(1, 1);
     let seed = 7;
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 26; i++) {
       const cloud = new THREE.Group();
       const puffs = 3 + Math.floor(rand() * 4);
       for (let p = 0; p < puffs; p++) {
@@ -79,8 +84,15 @@ export class Sky {
         m.position.set((p - puffs / 2) * 2.6, rand() * 1.2, (rand() - 0.5) * 2.5);
         cloud.add(m);
       }
-      cloud.position.set((rand() - 0.5) * 260, 38 + rand() * 18, (rand() - 0.5) * 260);
+      // Some drift overhead, the rest around and below the floating island.
+      if (i < 11) cloud.position.set((rand() - 0.5) * 260, 92 + rand() * 22, (rand() - 0.5) * 260);
+      else {
+        const a = rand() * Math.PI * 2;
+        cloud.position.set(Math.cos(a) * (105 + rand() * 40), -34 + rand() * 24, Math.sin(a) * (95 + rand() * 50));
+        cloud.scale.setScalar(1.5 + rand());
+      }
       cloud.userData.speed = 0.6 + rand() * 0.8;
+      cloud.userData.low = i >= 11;
       group.add(cloud);
     }
     scene.add(group);
@@ -92,17 +104,30 @@ export class Sky {
    * @param {THREE.Vector3} sunDir direction to the sun
    * @returns {THREE.Color} horizon colour (for fog)
    */
-  update({ day, dusk, sunDir, t, dt }) {
+  update({ day, dusk, sunDir, moonDir, storm = 0, t, dt }) {
     const u = this.uniforms;
     u.top.value.copy(this.nightTop).lerp(this.dayTop, day).lerp(this.duskTop, dusk * 0.35);
     u.horizon.value.copy(this.nightHorizon).lerp(this.dayHorizon, day).lerp(this.duskHorizon, dusk * 0.6);
+    if (storm) {
+      const grey = new THREE.Color('#4a5564').multiplyScalar(0.25 + 0.75 * day);
+      u.top.value.lerp(grey, storm * 0.85);
+      u.horizon.value.lerp(grey.clone().multiplyScalar(1.25), storm * 0.8);
+    }
     u.sunDir.value.copy(sunDir);
-    u.sunColor.value.set(dusk > 0.3 ? '#ffb070' : '#fff3d6').multiplyScalar(Math.max(0, day * 1.2 - 0.1));
-    u.stars.value = Math.max(0, 1 - day * 2.5);
+    u.sunColor.value.set(dusk > 0.3 ? '#ffb070' : '#fff3d6').multiplyScalar(Math.max(0, day * 1.2 - 0.1) * (1 - storm));
+    if (moonDir) this.moonDir = moonDir.clone();
+    this.moon.material.opacity = Math.max(0, 1 - day * 1.6) * (1 - storm * 0.9);
+    this.moon.visible = this.moon.material.opacity > 0.01;
+    u.stars.value = Math.max(0, 1 - day * 2.5) * (1 - storm);
     u.time.value = t;
-    this.cloudMat.color.setRGB(1, 1, 1).lerp(new THREE.Color('#ffc2a0'), dusk * 0.5).multiplyScalar(0.35 + 0.65 * day);
+    this.cloudMat.color.setRGB(1, 1, 1).lerp(new THREE.Color('#ffc2a0'), dusk * 0.5).multiplyScalar((0.35 + 0.65 * day) * (1 - storm * 0.5));
     this.cloudMat.opacity = 0.55 + 0.37 * day;
     for (const c of this.clouds.children) {
+      // The low ones bob in place, or they would drift through the island.
+      if (c.userData.low) {
+        c.position.y += Math.sin(t * 0.25 + c.userData.speed * 20) * 0.35 * dt;
+        continue;
+      }
       c.position.x += c.userData.speed * dt;
       if (c.position.x > 150) c.position.x = -150;
     }
@@ -112,10 +137,28 @@ export class Sky {
   /** Follow the camera so the dome never clips. */
   follow(camera) {
     this.dome.position.copy(camera.position);
+    if (this.moonDir) this.moon.position.copy(camera.position).addScaledVector(this.moonDir, 250);
   }
 
   dispose() {
     this.dome.geometry.dispose();
     this.dome.material.dispose();
   }
+}
+
+function moonTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f3f1e6';
+  g.fillRect(0, 0, 64, 64);
+  g.fillStyle = 'rgba(170,168,160,0.55)';
+  for (const [x, y, r] of [[14, 20, 6], [34, 12, 4], [44, 34, 8], [22, 44, 5], [54, 54, 4], [8, 52, 3]]) {
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }

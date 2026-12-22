@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { textSprite, hash } from './kit.js';
-import { buildPerson, animatePerson, appearanceOf, lookKey } from './people.js';
+import { buildPerson, animatePerson, appearanceOf, lookKey, buildTool, buildLoad } from './people.js';
 import { householdHue } from '../format.js';
 import { fullName } from '../../sim/character.js';
 
@@ -13,6 +13,7 @@ const ICONS = [
 
 export function iconFor(action) {
   if (!action) return null;
+  if (action.icon) return action.icon;
   for (const [tag, emoji] of ICONS) if (action.tags.includes(tag)) return emoji;
   return null;
 }
@@ -41,17 +42,17 @@ export class PeopleLayer {
     this.hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
   }
 
-  view(c, stage = 'adult') {
+  view(c, stage = 'adult', role = null) {
     // Household colour, steered away from skin-like oranges so clothes read as clothes.
     const hue = (50 + (householdHue(c.householdId) / 360) * 325) % 360;
     const shirt = `#${new THREE.Color().setHSL(hue / 360, 0.6, 0.48).getHexString()}`;
-    const look = appearanceOf(c, this.style, shirt, stage);
+    const look = appearanceOf(c, this.style, shirt, stage, role);
     let view = this.views.get(c.id);
     // Growing up (or moving household) rebuilds the body, keeping its place.
     if (view && view.key !== lookKey(look)) {
       const { pos, heading } = view;
       this.remove(c.id);
-      view = this.view(c, stage);
+      view = this.view(c, stage, role);
       Object.assign(view, { pos, heading });
       return view;
     }
@@ -103,8 +104,10 @@ export class PeopleLayer {
    * @param {THREE.Vector3|null} [o.faceTowards]
    * @param {THREE.Vector3|null} [o.appearAt] start here when first shown
    */
-  update(c, { target, pose, heading = null, faceTowards = null, appearAt = null, hidden = false, scale = 1, stage = 'adult', selected = false, hero = false, emoji = null, t, dt, speed = 5, snapDistance = 25, direct = false }) {
-    const view = this.view(c, stage);
+  update(c, { target, pose, heading = null, faceTowards = null, appearAt = null, hidden = false, scale = 1, stage = 'adult', selected = false, hero = false, emoji = null, role = null, tool = null, load = null, t, dt, speed = 5, snapDistance = 25, direct = false }) {
+    const view = this.view(c, stage, role);
+    this.hold(view, 'tool', tool);
+    this.hold(view, 'load', load);
     if (!view.pos) view.pos = (appearAt ?? target).clone();
     else if (view.pos.distanceTo(target) > snapDistance) view.pos = target.clone();
     const before = view.pos.clone();
@@ -125,26 +128,28 @@ export class PeopleLayer {
     // Seated/lying poses snap facing so people line up with furniture.
     g.rotation.y = settled && heading != null && !faceTowards ? view.heading : lerpAngle(g.rotation.y, view.heading, Math.min(1, dt * 8));
     g.scale.setScalar(scale);
-    animatePerson(g, livePose, t, view.phase);
+    animatePerson(g, livePose, t, view.phase, load);
 
-    view.ring.visible = selected || hero;
+    view.ring.visible = (selected || hero) && !this.filming;
     view.ring.material = hero ? this.ringMats.possessed : this.ringMats.selected;
     if (hero) view.ring.scale.setScalar(1 + Math.sin(t * 4) * 0.12);
 
     const top = view.pos.y + (livePose === 'lie' || livePose === 'lift' ? 0.6 : livePose === 'sit' || livePose === 'bathe' || livePose === 'play' ? 1.3 * scale : 1.95 * scale);
     view.icon.visible = Boolean(emoji) && !hidden;
+    view.icon.material.color.setScalar(this.iconLight ?? 1);
     if (emoji) {
       if (view.iconKey !== emoji) {
         view.icon.material.map = this.iconTexture(emoji);
         view.icon.material.needsUpdate = true;
         view.iconKey = emoji;
       }
-      const s = (selected || hero ? 1 : 0.7) * this.iconScale;
+      const big = (selected || hero) && !this.filming;
+      const s = (this.filming ? 0.42 : big ? 1 : 0.7) * this.iconScale;
       view.icon.scale.set(s, s, 1);
-      view.icon.position.set(view.pos.x, top + (selected || hero ? 1.1 : 0.45) * this.iconScale, view.pos.z);
+      view.icon.position.set(view.pos.x, top + (big ? 1.1 : this.filming ? 0.3 : 0.45) * this.iconScale, view.pos.z);
     }
 
-    const text = (selected || hero) && !hidden ? `${hero ? '🎮 ' : ''}${fullName(c)}` : '';
+    const text = (selected || hero) && !hidden && !this.filming ? `${hero ? '🎮 ' : ''}${fullName(c)}` : '';
     if (view.labelText !== text) {
       if (view.label) this.scene.remove(view.label);
       view.label = text ? textSprite(text, { size: 40, height: 0.028, screen: true, background: hero ? 'rgba(6,36,51,0.85)' : undefined }) : null;
@@ -156,6 +161,16 @@ export class PeopleLayer {
       view.labelText = text;
     }
     if (view.label) view.label.position.set(view.pos.x, top + 0.3, view.pos.z);
+  }
+
+  /** Swap what someone has in their hands or on their shoulder. */
+  hold(view, slot, kind) {
+    if ((view[`${slot}Kind`] ?? null) === kind) return;
+    const { armR, body } = view.group.userData.parts;
+    view[slot]?.removeFromParent();
+    view[slot] = kind ? (slot === 'tool' ? buildTool : buildLoad)(this.kit, kind) : null;
+    if (view[slot]) (slot === 'tool' ? armR : body).add(view[slot]);
+    view[`${slot}Kind`] = kind;
   }
 
   iconTexture(emoji) {

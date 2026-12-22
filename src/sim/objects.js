@@ -72,6 +72,7 @@ export function objectFits(world, actor, action, ref) {
   }
   if (piece.def.stages && actor && !piece.def.stages.includes(stageOf(world, actor))) return `${piece.def.label} isn't for you`;
   // Place-bound actions stay at their kind of place: no café meals at home.
+  if (typeof action.where === 'function') return 'not something to do here';
   switch (action.where) {
     case 'work':
     case 'school':

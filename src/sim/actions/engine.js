@@ -155,7 +155,7 @@ function beginPerforming(world, actor, action, target, ctx) {
 export function cancelActivity(world, actor, reason) {
   if (!actor.activity) return;
   const { label } = actor.activity;
-  if (actor.activity.phase === 'travel') actor.locationId = actor.activity.from;
+  if (actor.activity.phase === 'travel' && world.locations.has(actor.activity.from)) actor.locationId = actor.activity.from;
   actor.activity = null;
   if (reason) world.record(`${fullName(actor)} stopped "${label}": ${reason}.`, { characters: [actor.id] });
 }

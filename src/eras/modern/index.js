@@ -2,6 +2,7 @@ import { defineEra } from '../defineEra.js';
 import { names } from './names.js';
 import { actions } from './actions.js';
 import { events } from './events.js';
+import { settlementActions, settlementJobs } from '../../sim/actions/settlement.js';
 
 const WEEKDAYS = [0, 1, 2, 3, 4];
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
@@ -52,11 +53,24 @@ export const modern = defineEra({
     { id: 'market', name: 'FreshMart', icon: '🛒', building: 'store', x: 88, y: 38, tags: ['shop', 'work'] },
     { id: 'bar', name: 'The Copper Fox', icon: '🍸', building: 'bar', x: 8, y: 40, tags: ['nightlife', 'food', 'social', 'work'] },
     { id: 'library', name: 'Public Library', icon: '📚', building: 'library', x: 52, y: 46, tags: ['learning', 'work'] },
+    { id: 'plaza', name: 'Founders’ Plaza', icon: '🔥', building: 'plaza', x: 34, y: 50, tags: ['gathering'] },
+    { id: 'depot', name: 'Town Depot', icon: '📦', building: 'storehouse', x: 71, y: 51, tags: ['storage', 'work'] },
+    { id: 'sawmill', name: 'Maple Lumber Mill', icon: '🪚', building: 'sawmill', x: -14, y: 26, tags: ['sawmill', 'work'] },
+    { id: 'pines', name: 'Hollow Pines', icon: '🌲', building: 'woodland', x: -15, y: 54, tags: ['timber', 'outdoors'] },
+    { id: 'quarry', name: 'Granite Quarry', icon: '⛏️', building: 'quarry', x: 112, y: 22, tags: ['quarry', 'work'] },
+    { id: 'farm', name: 'Sunrise Farm', icon: '🌾', building: 'farmland', x: 112, y: 58, tags: ['farm', 'work'] },
   ],
+  terrain: { river: [[4, -40], [-3, -14], [-6, 10], [-2, 30], [-3, 52], [0, 74], [-6, 96], [-2, 140]], bridges: [40] },
   homes: { icon: '🏠', building: 'house', buildings: ['house', 'bungalow'], labels: ['House', 'Apartment', 'Townhouse', 'Bungalow'], area: { x: [6, 94], y: [58, 93] } },
   school: { locationId: 'school', hours: [8, 15], days: WEEKDAYS, skill: 'logic' },
 
   jobs: [
+    ...settlementJobs({
+      wage: 24,
+      skills: { farm: 'fitness', strength: 'fitness', wits: 'logic' },
+      places: { farm: 'farm', timber: 'pines', quarry: 'quarry', storage: 'depot', gathering: 'plaza', sawmill: 'sawmill' },
+      titles: { guard: 'Town Guard', explorer: 'Trail Explorer' },
+    }),
     { id: 'developer', title: 'Software Developer', locationId: 'techhub', wage: 48, skill: 'logic', hours: [9, 17], slots: 3, station: 'workDesk' },
     { id: 'designer', title: 'Graphic Designer', locationId: 'techhub', wage: 36, skill: 'creativity', hours: [10, 18], station: 'workDesk' },
     { id: 'clerk', title: 'City Clerk', locationId: 'cityhall', wage: 26, skill: 'charisma', hours: [8, 16], station: 'serviceCounter' },
@@ -75,6 +89,6 @@ export const modern = defineEra({
     influencer: { label: 'Wannabe Influencer', affinity: { screens: 6, social: 4, shopping: 5 } },
   },
 
-  actions,
+  actions: [...actions, ...settlementActions({ chop: 'Fell pines', patrol: 'Walk the beat', farm: 'Harvest the crops' })],
   events,
 });

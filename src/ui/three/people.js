@@ -21,7 +21,7 @@ const HAIR_STYLES = {
  * the shirt uses the household colour so families read at a glance. Faces
  * come from faces.js; `stage` changes proportions and greys hair with age.
  */
-export function appearanceOf(character, style, householdColor, stage = 'adult') {
+export function appearanceOf(character, style, householdColor, stage = 'adult', role = null) {
   const sex = character.sex === 'female' ? 'female' : 'male';
   const id = character.id;
   const era = style.tunic ? 'medieval' : 'modern';
@@ -35,8 +35,10 @@ export function appearanceOf(character, style, householdColor, stage = 'adult') 
   let lower = 'trousers';
   if (sex === 'female' && stage !== 'baby') lower = style.tunic ? 'gown' : pickBy(['trousers', 'skirt', 'trousers', 'dress'], id, 'lower');
   const hat = style.tunic && stage !== 'baby' ? pickBy(sex === 'female' ? ['coif', 'veil', null] : ['cap', null, null, 'hood'], id, 'hat') : null;
+  // Working roles are recognisable at a glance by what's on their head.
+  const roleHat = stage === 'baby' || stage === 'child' ? null : { farmer: 'straw', builder: style.tunic ? null : 'hardHat', quarryman: style.tunic ? null : 'hardHat', guard: style.tunic ? 'helmet' : 'peaked', explorer: 'brim', lumberjack: 'beanie' }[role] ?? null;
   // Under a coif or veil only a little hair shows at the front.
-  if (hat === 'coif' || hat === 'veil') hairStyle = 'covered';
+  if (!roleHat && (hat === 'coif' || hat === 'veil')) hairStyle = 'covered';
   return {
     sex,
     stage,
@@ -49,7 +51,8 @@ export function appearanceOf(character, style, householdColor, stage = 'adult') 
     hairStyle,
     lower,
     // Medieval headwear: coifs and veils for women, caps and hoods for men.
-    hat,
+    hat: roleHat ?? hat,
+    role: roleHat ? role : null,
     tunic: style.tunic,
   };
 }
@@ -58,7 +61,7 @@ const shade = (hex, amount) => `#${new THREE.Color(hex).offsetHSL(0, 0, amount).
 
 /** A key that changes when someone's look should be rebuilt (growing up). */
 export function lookKey(look) {
-  return `${look.stage}|${look.shirt}`;
+  return `${look.stage}|${look.shirt}|${look.role}`;
 }
 
 /** Build a low-poly person. Limbs are pivot groups so they can swing. */
@@ -241,15 +244,76 @@ function buildHat(k, head, hat, face) {
     k.box(head, W + 0.04, 0.22, D + 0.04, '#5a6b3a', 0, top - 0.09, -0.02);
     k.box(head, W + 0.04, 0.5, 0.12, '#5a6b3a', 0, top - 0.54, -D / 2 - 0.02);
     k.box(head, W + 0.16, 0.1, D + 0.04, '#5a6b3a', 0, top - 0.54, -0.02);
+  } else if (hat === 'straw' || hat === 'brim') {
+    const color = hat === 'straw' ? '#e3c26a' : '#7a5a38';
+    k.cylinder(head, 0.42, 0.44, 0.05, color, 0, top - 0.06, 0, 12);
+    k.cylinder(head, 0.2, 0.27, 0.2, color, 0, top - 0.03, 0, 10);
+    k.cylinder(head, 0.272, 0.28, 0.05, hat === 'straw' ? '#a5543c' : '#3b2a1a', 0, top - 0.02, 0, 10);
+  } else if (hat === 'hardHat') {
+    k.box(head, W + 0.04, 0.16, D + 0.04, '#f2b632', 0, top - 0.05);
+    k.box(head, W * 0.5, 0.06, D + 0.06, '#f2b632', 0, top + 0.1);
+    k.box(head, W, 0.04, 0.16, '#f2b632', 0, top - 0.05, D / 2 + 0.06);
+  } else if (hat === 'helmet') {
+    k.cylinder(head, 0.14, W * 0.62, 0.24, '#aeb6bb', 0, top - 0.09, 0, 10);
+    k.cylinder(head, W * 0.72, W * 0.76, 0.05, '#8f989d', 0, top - 0.11, 0, 12);
+  } else if (hat === 'peaked') {
+    k.box(head, W + 0.05, 0.16, D + 0.05, '#24344f', 0, top - 0.03);
+    k.box(head, W * 0.8, 0.03, 0.18, '#141c2a', 0, top - 0.04, D / 2 + 0.08);
+    k.box(head, 0.08, 0.08, 0.02, '#ffd166', 0, top + 0.02, D / 2 + 0.04);
+  } else if (hat === 'beanie') {
+    k.box(head, W + 0.03, 0.18, D + 0.03, '#a83a32', 0, top - 0.07);
+    k.box(head, W + 0.05, 0.07, D + 0.05, '#7f2a24', 0, top - 0.1);
   }
 }
+
+/** Something held in the right hand while working. Returned group hangs from the arm. */
+export function buildTool(k, kind) {
+  const g = new THREE.Group();
+  const handle = (len) => k.box(g, 0.05, 0.05, len, '#8a6238', 0, 0, len / 2 - 0.12);
+  if (kind === 'axe') {
+    handle(0.85);
+    k.box(g, 0.05, 0.28, 0.2, '#c3cbd0', 0, -0.2, 0.6);
+  } else if (kind === 'pick') {
+    handle(0.85);
+    k.box(g, 0.06, 0.62, 0.08, '#9aa3a8', 0, -0.29, 0.66);
+  } else if (kind === 'hammer') {
+    handle(0.5);
+    k.box(g, 0.1, 0.24, 0.12, '#7d868b', 0, -0.1, 0.34);
+  } else if (kind === 'hoe') {
+    handle(1.05);
+    k.box(g, 0.26, 0.2, 0.04, '#9aa3a8', 0, -0.18, 0.88);
+  }
+  g.position.set(0, -0.72, 0.03);
+  return g;
+}
+
+/** What someone is hauling: logs on the shoulder, a stone or a crate in the arms. */
+export function buildLoad(k, kind) {
+  const g = new THREE.Group();
+  if (kind === 'logs') {
+    for (const [x, y] of [[0.3, 1.52], [0.45, 1.5], [0.37, 1.65]]) {
+      const log = k.cylinder(g, 0.09, 0.09, 1.5, '#8a6238', x, 0, 0, 6);
+      log.rotation.x = Math.PI / 2;
+      log.position.y = y;
+    }
+  } else if (kind === 'stone') {
+    k.sphere(g, 0.27, '#a19c92', 0, 1.12, 0.42);
+  } else {
+    k.box(g, 0.56, 0.34, 0.42, '#b98c55', 0, 0.92, 0.44);
+    for (const [x, c] of [[-0.14, '#d9584a'], [0.03, '#e6b84f'], [0.17, '#7fae4d']]) k.sphere(g, 0.1, c, x, 1.28, 0.44);
+  }
+  return g;
+}
+
+/** Swing timing shared with the particle effects: the tool lands once a cycle. */
+export const swingCycle = (t, phase) => (t * 5.2 + phase) / (Math.PI * 2);
 
 /**
  * Pose a person for this frame. The root sits where the person is anchored:
  * the floor for standing poses, the seat for 'sit', the mattress for 'lie'.
  * @param {'walk'|'idle'|'stand'|'lie'|'work'|'talk'|'sit'|'run'|'lift'|'stretch'|'dance'|'bathe'|'play'} pose
  */
-export function animatePerson(person, pose, t, phase = 0) {
+export function animatePerson(person, pose, t, phase = 0, load = null) {
   const { body, legL, legR, armL, armR, head, eyes } = person.userData.parts;
   const s = t * 9 + phase;
   // Blink every few seconds (and keep eyes shut while lying down).
@@ -279,6 +343,32 @@ export function animatePerson(person, pose, t, phase = 0) {
     case 'work':
       armR.rotation.x = -0.9 + Math.sin(s * 0.7) * 0.5;
       armL.rotation.x = -0.5;
+      break;
+    case 'chop': {
+      // Slow lift, fast strike.
+      const f = swingCycle(t, phase) % 1;
+      const a = f < 0.7 ? -0.7 - 1.9 * Math.sin((f / 0.7) * Math.PI * 0.5) : -2.6 + 1.9 * ((f - 0.7) / 0.3) ** 2;
+      armR.rotation.x = a;
+      armL.rotation.x = a + 0.12;
+      armL.rotation.z = 0.35;
+      body.rotation.x = f < 0.7 ? 0 : 0.18 * ((f - 0.7) / 0.3);
+      break;
+    }
+    case 'harvest': {
+      const f = Math.sin(s * 0.55);
+      body.rotation.x = 0.42 + f * 0.1;
+      armR.rotation.x = -1.1 + f * 0.45;
+      armL.rotation.x = -0.9 - f * 0.3;
+      break;
+    }
+    case 'guard':
+      armR.rotation.x = -0.15;
+      head.rotation.y = Math.sin(t * 0.8 + phase) * 0.7;
+      body.position.y = Math.sin(t * 2 + phase) * 0.015;
+      break;
+    case 'look':
+      armR.rotation.set(-2.2, 0, 0.35);
+      head.rotation.y = Math.sin(t * 0.6 + phase) * 0.6;
       break;
     case 'talk':
       armR.rotation.x = -0.4 + Math.sin(s * 0.5) * 0.3;
@@ -317,4 +407,7 @@ export function animatePerson(person, pose, t, phase = 0) {
     }
     head.rotation.y = Math.sin(t * 0.7 + phase) * 0.1;
   }
+  // Hands full: arms hold the load whatever the legs are doing.
+  if (load === 'logs') armR.rotation.set(-2.5, 0, -0.1);
+  else if (load) armL.rotation.x = armR.rotation.x = -1.05;
 }

@@ -27,6 +27,7 @@ test('every place in every era is a known building type with working job station
       assert.notEqual(type.id, 'generic', `${era.id}/${loc.id} should have a real building type`);
     }
     for (const job of era.jobs) {
+      if (job.trips) continue; // works out and about, not at a station
       const type = buildingTypeOf(world, world.locations.get(job.locationId));
       assert.ok(type.rooms.some((r) => r.furniture.some((p) => p.kind === job.station)), `${era.id}/${job.id} station`);
     }

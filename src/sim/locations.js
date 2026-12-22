@@ -51,9 +51,11 @@ export function effectiveLocation(character) {
  *   'work'   - the actor's job site
  *   'school' - the era's school (if any)
  *   'target' - wherever the social target is
+ *   a function  - (world, actor) => location id (patrol routes...)
  *   anything else is treated as a location tag ('food', 'fitness', ...)
  */
 export function resolveDestination(world, actor, action, target) {
+  if (typeof action.where === 'function') return action.where(world, actor);
   switch (action.where) {
     case 'here':
       return actor.locationId;

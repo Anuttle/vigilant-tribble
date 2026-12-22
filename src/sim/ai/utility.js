@@ -3,6 +3,7 @@ import { traitAffinity } from '../traits.js';
 import { emotionAffinity, resolveMoods } from '../mood.js';
 import { stageOf } from '../lifeStages.js';
 import { travelMinutes, resolveDestination } from '../locations.js';
+import { isStormy, isExposed } from '../drama.js';
 import { canPerform, makeContext, resolveNeeds, actionCost } from '../actions/engine.js';
 
 /**
@@ -46,6 +47,8 @@ export function scoreOption(world, actor, action, target = null, { jitter = true
 
   const destination = resolveDestination(world, actor, action, target);
   score -= travelMinutes(world, actor.locationId, destination) / 12;
+
+  if (destination && isStormy(world) && (action.outside || isExposed(world, destination))) score -= 45;
 
   const cost = actionCost(action, ctx);
   if (cost > 0) score -= (cost / Math.max(1, ctx.household?.funds ?? 0)) * 30;
