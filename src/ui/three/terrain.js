@@ -328,7 +328,7 @@ export function segmentDistance(x, z, a, b) {
 }
 
 /** Streaky, tileable water. */
-function waterTexture() {
+export function waterTexture() {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 256;

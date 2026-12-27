@@ -46,8 +46,22 @@ export class Director {
     this.from = { pos: camera.position.clone(), look: controls.target.clone() };
     this.shot = shot;
     this.age = 0;
+    this.arc = this.climb(camera.position, shot.at(0, 0).pos);
     this.glide = glide;
     this.label = shot.label;
+  }
+
+  /** Extra height needed to pass over the rooftops between two points. */
+  climb(from, to) {
+    const { terrain } = this.view;
+    if (!terrain.isVoxel) return 0;
+    let extra = 0;
+    for (let i = 1; i < 40; i++) {
+      const k = i / 40;
+      const p = from.clone().lerp(to, k);
+      extra = Math.max(extra, (terrain.topAt(p.x, p.z) + 5 - p.y) / Math.max(0.25, Math.sin(k * Math.PI)));
+    }
+    return Math.min(130, extra);
   }
 
   next() {
@@ -64,6 +78,19 @@ export class Director {
     const a0 = Math.random() * Math.PI * 2;
     const dir = Math.random() < 0.5 ? 1 : -1;
     const height = 34 + Math.random() * 22;
+    const { core } = this.view.terrain;
+    if (core) {
+      const r = 230 + Math.random() * 170;
+      const up = 90 + Math.random() * 90;
+      return {
+        label: 'Establishing shot',
+        seconds: 12,
+        at: (age) => {
+          const a = a0 + dir * age * 0.035;
+          return { pos: new THREE.Vector3(core.x + Math.cos(a) * r, core.y + up - age, core.z + Math.sin(a) * r), look: core.clone() };
+        },
+      };
+    }
     return {
       label: 'Establishing shot',
       seconds: 11,
@@ -93,8 +120,11 @@ export class Director {
       at: (age) => {
         const k = Math.min(1, age / (seconds + GLIDE));
         const pos = start.clone().lerp(end, k);
-        pos.y = 5.4 - 1.4 * Math.sin(k * Math.PI);
-        return { pos, look: b.clone().addScaledVector(along, 4).setY(2.2) };
+        // Follow the lie of the land, smoothly, on hilly streets.
+        const level = (p, q, n) => (view.terrain.isVoxel ? view.terrain.levelAt(p.x, p.z) * (1 - n) + view.terrain.levelAt(q.x, q.z) * n : 0);
+        pos.y = level(a, b, k) + 5.4 - 1.4 * Math.sin(k * Math.PI);
+        const look = b.clone().addScaledVector(along, 4);
+        return { pos, look: look.setY(level(b, b, 0) + 2.2) };
       },
     };
   }
@@ -129,12 +159,19 @@ export class Director {
     if (!star) return null;
     this.recent = [...this.recent, star.id].slice(-5);
     const look = townPeople.positionOf(star.id).clone();
+    let checked = 0;
     return {
       label: `Close-up: ${star.firstName} ${star.lastName}`,
       starId: star.id,
       seconds: 8,
       // They went indoors: time for another shot.
-      alive: () => star.alive && townPeople.views.get(star.id)?.group.visible,
+      alive: () => {
+        if (!star.alive || !townPeople.views.get(star.id)?.group.visible) return false;
+        // Or walked behind something: checked about once a second.
+        if (this.age < this.glide + 1 || this.age < checked + 1) return true;
+        checked = this.age;
+        return view.canSee(view.camera.position, townPeople.positionOf(star.id));
+      },
       at: (age, dt) => {
         const p = townPeople.positionOf(star.id);
         if (p) look.lerp(p, Math.min(1, dt * 4));
@@ -163,7 +200,7 @@ export class Director {
       at: (age) => {
         const a = a0 + age * 0.06;
         const r = 17 - age * 0.35;
-        return { pos: new THREE.Vector3(place.pos.x + Math.cos(a) * r, 7.5, place.pos.z + Math.sin(a) * r), look: place.pos.clone().setY(1.4) };
+        return { pos: new THREE.Vector3(place.pos.x + Math.cos(a) * r, place.pos.y + 7.5, place.pos.z + Math.sin(a) * r), look: place.pos.clone().setY(place.pos.y + 1.4) };
       },
     };
   }
@@ -177,7 +214,7 @@ export class Director {
     camera.position.lerpVectors(this.from.pos, pos, k);
     // Rise over rooftops while crossing town.
     const travel = this.from.pos.distanceTo(pos);
-    camera.position.y += Math.sin(k * Math.PI) * Math.min(14, travel * 0.16);
+    camera.position.y += Math.sin(k * Math.PI) * Math.max(this.arc, Math.min(14, travel * 0.16));
     camera.position.y = Math.max(camera.position.y, terrain.heightAt(camera.position.x, camera.position.z) + 1.6);
     controls.target.lerpVectors(this.from.look, look, k);
   }

@@ -344,6 +344,11 @@ export function animatePerson(person, pose, t, phase = 0, load = null) {
       armR.rotation.x = -0.9 + Math.sin(s * 0.7) * 0.5;
       armL.rotation.x = -0.5;
       break;
+    case 'drive':
+      body.position.y = -0.75;
+      legL.rotation.x = legR.rotation.x = -1.4;
+      armL.rotation.x = armR.rotation.x = -1.15;
+      break;
     case 'chop': {
       // Slow lift, fast strike.
       const f = swingCycle(t, phase) % 1;

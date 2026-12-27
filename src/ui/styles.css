@@ -253,3 +253,9 @@ button.era-card:hover { transform: translateY(-3px); border-color: var(--accent)
   .film-card { top: auto; bottom: 220px; width: 230px; }
   .film-corner { flex-direction: column; }
 }
+
+.credits { color: var(--muted); font-size: 0.78rem; margin: 0 0 18px; }
+.credits a { color: inherit; }
+.map-credit { position: absolute; right: 8px; bottom: 6px; z-index: 3; font-size: 0.68rem; color: rgba(255, 255, 255, 0.85); text-shadow: 0 1px 2px #000; pointer-events: none; }
+.film .map-credit { bottom: 2px; }
+.film-clean .map-credit { display: none; }

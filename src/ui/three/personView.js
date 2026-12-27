@@ -113,7 +113,7 @@ export class PeopleLayer {
     const before = view.pos.clone();
     const walking = pose === 'walk';
     if (direct) view.pos.copy(target);
-    else view.pos.lerp(target, Math.min(1, dt * (walking ? 14 : speed)));
+    else view.pos.lerp(target, Math.min(1, dt * (walking || pose === 'drive' ? 14 : speed)));
     const moved = view.pos.clone().sub(before).setY(0);
     const isMoving = moved.lengthSq() > 1e-5;
     if (isMoving) view.heading = Math.atan2(moved.x, moved.z);
@@ -124,7 +124,7 @@ export class PeopleLayer {
     g.visible = !hidden;
     g.position.copy(view.pos);
     const settled = view.pos.distanceTo(target) < 0.15;
-    const livePose = isMoving && !settled ? 'walk' : pose;
+    const livePose = isMoving && !settled && pose !== 'drive' ? 'walk' : pose;
     // Seated/lying poses snap facing so people line up with furniture.
     g.rotation.y = settled && heading != null && !faceTowards ? view.heading : lerpAngle(g.rotation.y, view.heading, Math.min(1, dt * 8));
     g.scale.setScalar(scale);

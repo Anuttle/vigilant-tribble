@@ -106,7 +106,8 @@ export class Effects {
       d.y -= d.v * dt;
       if (d.y < -1) d.y += 37;
       const x = focus.x + d.x + d.y * 0.12;
-      arr.set([x, d.y, focus.z + d.z, x + 0.1, d.y + 0.85, focus.z + d.z], i * 6);
+      const base = Math.max(0, focus.y - 3);
+      arr.set([x, base + d.y, focus.z + d.z, x + 0.1, base + d.y + 0.85, focus.z + d.z], i * 6);
     });
     this.rain.geometry.attributes.position.needsUpdate = true;
   }

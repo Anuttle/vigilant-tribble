@@ -3,6 +3,7 @@ import { createGame, loadGame, saveGame } from '../game.js';
 import { GameView } from './gameView.js';
 import { esc } from './format.js';
 import { formatYear } from '../core/clock.js';
+import { MAPS, loadTerrain } from '../maps/index.js';
 
 const SAVE_KEY = 'lifelines.save.v1';
 
@@ -26,10 +27,12 @@ function storage() {
 }
 
 async function startGame(game, { film = false } = {}) {
-  const View3D = await view3dReady;
+  const { map } = game.world.era;
+  if (map) app.innerHTML = `<div class="menu"><p class="tagline">Building ${esc(game.world.era.settingName)}, block by block…</p></div>`;
+  const [View3D, land] = await Promise.all([view3dReady, map ? loadTerrain(map.id).catch((err) => (console.warn('Map unavailable:', err), null)) : null]);
   view?.destroy();
   view = new GameView(app, game, {
-    create3D: View3D && hasWebGL() ? (host, world, opts) => new View3D(host, world, opts) : null,
+    create3D: View3D && hasWebGL() && (!map || land) ? (host, world, opts) => new View3D(host, world, { ...opts, land }) : null,
     onSave: (world) => {
       try {
         storage()?.setItem(SAVE_KEY, saveGame(world));
@@ -108,6 +111,7 @@ function showMenu() {
         <span>A founding village of 14 on a floating island. They gather, build and grow on their own while you direct the camera.</span>
         <div>${ERAS.map((era) => `<button data-film-era="${era.id}" style="--accent:${era.theme?.accent}">${esc(era.settingName)}, ${formatYear(era.startYear)}</button>`).join('')}</div>
       </div>
+      <p class="credits">Real map data: ${[...new Set(Object.values(MAPS).flatMap((m) => m.credits))].map(esc).join(' · ')}. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Licence</a></p>
       <label class="seed">World seed <input id="seed" placeholder="random" autocomplete="off"></label>
     </div>`;
 

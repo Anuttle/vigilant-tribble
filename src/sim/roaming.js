@@ -94,9 +94,10 @@ function setPosition(world, c, position) {
     c.position = { inside: position.inside, x: position.x, z: position.z };
     c.locationId = position.inside;
   } else {
-    c.position = { x: clamp(position.x), y: clamp(position.y) };
+    const { x: [x0, x1], y: [y0, y1] } = world.era.bounds ?? BOUNDS;
+    c.position = { x: Math.max(x0, Math.min(x1, position.x)), y: Math.max(y0, Math.min(y1, position.y)) };
     c.locationId = nearestPlace(world, c.position.x, c.position.y)?.id ?? c.locationId;
   }
 }
 
-const clamp = (v) => Math.max(-20, Math.min(120, v));
+const BOUNDS = { x: [-20, 120], y: [-20, 120] };

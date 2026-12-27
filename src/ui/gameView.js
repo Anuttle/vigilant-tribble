@@ -79,6 +79,7 @@ export class GameView {
         </aside>
         <section class="center">
           <div class="map-wrap panel">
+            ${this.world.era.map ? '<span class="map-credit">© OpenStreetMap contributors, Overture Maps · Elevation: USGS</span>' : ''}
             <div id="worldHost" class="world-host"></div>
             <div class="view-tools" id="viewTools"></div>
           </div>
@@ -220,7 +221,7 @@ export class GameView {
     const dt = Math.min(0.25, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     if (!this.modal) {
-      this.accumulator += dt * (this.film ? this.film.rate() : SPEEDS[this.speed]);
+      this.accumulator += dt * (this.film ? this.film.rate() : SPEEDS[this.speed] * (this.world.era.pace ?? 1));
       while (this.accumulator >= 1) {
         this.sim.tick();
         this.accumulator -= 1;

@@ -120,7 +120,7 @@ function startUpgrade(world, growth) {
   const s = settlementOf(world);
   const types = world.era.buildings.types;
   const candidates = [...world.locations.values()].filter(
-    (l) => l.type === 'home' && (l.level ?? 1) < growth.maxLevel && types[l.building]?.exterior && residents(world, l).length,
+    (l) => l.type === 'home' && !l.structure && (l.level ?? 1) < growth.maxLevel && types[l.building]?.exterior && residents(world, l).length,
   );
   if (!candidates.length) return null;
   const home = world.rng.pick(candidates);

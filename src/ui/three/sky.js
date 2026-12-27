@@ -68,6 +68,19 @@ export class Sky {
     this.clouds = this.buildClouds(scene);
   }
 
+  /** Scale the sky up for bigger worlds. */
+  fit(scale) {
+    this.scale = scale;
+    this.dome.scale.setScalar(scale);
+    this.moon.scale.setScalar(scale);
+    this.clouds.scale.set(scale, scale * 0.8, scale);
+    // No clouds below: a city map sits on its own block of ground.
+    for (const c of this.clouds.children) {
+      c.visible = !c.userData.low;
+      c.scale.multiplyScalar(0.55);
+    }
+  }
+
   buildClouds(scene) {
     const group = new THREE.Group();
     this.cloudMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true, transparent: true, opacity: 0.92 });
@@ -137,7 +150,7 @@ export class Sky {
   /** Follow the camera so the dome never clips. */
   follow(camera) {
     this.dome.position.copy(camera.position);
-    if (this.moonDir) this.moon.position.copy(camera.position).addScaledVector(this.moonDir, 250);
+    if (this.moonDir) this.moon.position.copy(camera.position).addScaledVector(this.moonDir, 250 * (this.scale ?? 1));
   }
 
   dispose() {

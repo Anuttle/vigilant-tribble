@@ -61,9 +61,12 @@ function openGround(world) {
   const { rng } = world;
   const places = [...world.locations.values()];
   let best = null;
+  // In a real town, aim for the empty lots (nearby walls may still suffer).
+  const { lots } = world.era.homes;
   for (let i = 0; i < 80; i++) {
-    const p = { x: rng.int(6, 98), y: rng.int(18, 92) };
-    const gap = Math.min(...places.map((l) => Math.hypot(l.x - p.x, l.y - p.y)));
+    const [x, y] = lots ? rng.pick(lots) : [rng.int(6, 98), rng.int(18, 92)];
+    const p = { x, y };
+    const gap = Math.min(...places.filter((l) => !l.structure).map((l) => Math.hypot(l.x - p.x, l.y - p.y)));
     if (!best || gap > best.gap) best = { ...p, gap };
     if (gap > 13) break;
   }

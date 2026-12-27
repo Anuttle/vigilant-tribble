@@ -48,6 +48,30 @@ npm run sim -- --era medieval --days 30 --seed oakhurst   # headless run, prints
 
 While you're in control, you choose actions from the palette. Social actions ask you to pick a person. Your character's own wishes are shown as 💡 suggestions (from the same AI that runs everyone else). Toggle **Do it now** to interrupt the current activity. Toggle **act on their own** to let the AI fill in when you haven't queued anything. If your character dies, you choose an heir, or anyone else, to carry on as.
 
+## Real places
+
+**Duluth, Minnesota** is the first town built from real map data: 1.0 × 1.3 km of downtown and Canal Park in one-metre blocks. Land height, streets, water, building outlines, most names and the Aerial Lift Bridge's position are real. Interiors, unknown building heights, window patterns, and the people and jobs are made up.
+
+```
+tools/gis/places/duluth.json   which part of the world, and which building plays which role
+tools/gis/build_map.py         downloads the data, lines the grid up with the streets, writes the map
+src/maps/<id>/index.js         places, homes, free lots (small, used by the simulation)
+src/maps/<id>/terrain.js       the block grid (compressed, loaded only when the town is opened)
+src/eras/inPlace.js            the same era, moved into a real place
+src/ui/three/voxelTerrain.js   draws the blocks and answers "how high / can I walk here / which way"
+```
+
+To add a town: copy `duluth.json`, change the coordinates and roles, then
+
+```
+pip install -r tools/gis/requirements.txt
+python3 tools/gis/build_map.py tools/gis/places/<town>.json --preview preview.png
+```
+
+and add it to `src/maps/index.js` and `src/eras/index.js`. The converter stops if the elevation and the map don't line up, and `npm test` checks doors, streets and homes for every map. The plan for the rest of the Midwest is in [docs/midwest-plan.md](docs/midwest-plan.md).
+
+Map data © OpenStreetMap contributors (ODbL) and Overture Maps Foundation; elevation from the US Geological Survey (public domain). Keep these credits visible.
+
 ## Architecture
 
 ```

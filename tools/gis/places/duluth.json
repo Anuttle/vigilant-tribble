@@ -1,0 +1,96 @@
+{
+  "id": "duluth",
+  "name": "Duluth",
+  "region": "Minnesota",
+  "center": [46.78215, -92.09715],
+  "size": [1024, 1344],
+  "up": 315,
+  "waterLevel": 183.49,
+  "heights": {},
+  "liftBridge": {
+    "name": "Aerial Lift Bridge",
+    "at": [46.7789, -92.093]
+  },
+  "homes": {
+    "center": [46.78506, -92.10128],
+    "reach": 470
+  },
+  "places": {
+    "techhub": {
+      "name": "Alworth Building",
+      "building": "Alworth Building"
+    },
+    "cityhall": {
+      "name": "Duluth City Hall",
+      "building": "Duluth City Hall"
+    },
+    "library": {
+      "name": "Duluth Public Library",
+      "building": "Duluth Public Library"
+    },
+    "depot": {
+      "name": "The Depot",
+      "building": "The St. Louis County Depot"
+    },
+    "hospital": {
+      "name": "Hillside Hospital",
+      "near": [46.78695, -92.10228],
+      "minArea": 700
+    },
+    "school": {
+      "name": "Central School",
+      "near": [46.78519, -92.10471],
+      "minArea": 600
+    },
+    "cafe": {
+      "name": "Lakewalk Café",
+      "near": [46.78156, -92.09402],
+      "minArea": 200
+    },
+    "bar": {
+      "name": "The Foghorn",
+      "near": [46.78204, -92.09534],
+      "minArea": 200
+    },
+    "gym": {
+      "name": "Superior Street Gym",
+      "near": [46.78619, -92.09845],
+      "minArea": 300
+    },
+    "market": {
+      "name": "First Street Market",
+      "near": [46.78512, -92.10138],
+      "minArea": 300
+    },
+    "park": {
+      "name": "Lake Place Park",
+      "open": [46.78624, -92.09567],
+      "radius": 10
+    },
+    "plaza": {
+      "name": "Canal Park Green",
+      "open": [46.78183, -92.0931],
+      "radius": 10
+    },
+    "sawmill": {
+      "name": "Harborside Sawmill",
+      "open": [46.78023, -92.09712],
+      "radius": 8
+    },
+    "farm": {
+      "name": "Hillside Community Farm",
+      "open": [46.7869, -92.10126],
+      "radius": 10
+    },
+    "pines": {
+      "name": "Civic Center Grove",
+      "open": [46.78325, -92.10631],
+      "radius": 9
+    },
+    "quarry": {
+      "name": "Hillside Rock Cut",
+      "open": [46.78237, -92.10609],
+      "radius": 9
+    }
+  }
+}

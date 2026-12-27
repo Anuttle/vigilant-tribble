@@ -79,8 +79,12 @@ function fillEssentialJobs(world, people) {
 
 /** Free ground for a home, or null when the area is full. */
 export function findHomeSpot(world, { gap = 10, tries = 120 } = {}) {
-  const { area } = world.era.homes;
+  const { area, lots } = world.era.homes;
   const others = [...world.locations.values()];
+  if (lots) {
+    const free = lots.map(([x, y]) => ({ x, y })).filter((s) => others.every((o) => o.structure || distance(o, s) > gap));
+    return free.length ? world.rng.pick(free) : null;
+  }
   for (let i = 0; i < tries; i++) {
     const spot = { x: world.rng.int(area.x[0], area.x[1]), y: world.rng.int(area.y[0], area.y[1]) };
     if (others.every((o) => distance(o, spot) > gap)) return spot;
@@ -92,14 +96,30 @@ function createHome(world, household) {
   const { era, rng } = world;
   const { area, labels } = era.homes;
   const others = [...world.locations.values()];
-  let spot = { x: 50, y: 50 };
+  let spot = realHome(world);
+  if (spot) return addHome(world, household, spot, 'Residence');
+  spot = { x: 50, y: 50 };
   for (let tries = 0; tries < 60; tries++) {
     spot = { x: rng.int(area.x[0], area.x[1]), y: rng.int(area.y[0], area.y[1]) };
     if (others.every((o) => distance(o, spot) > 10)) break;
   }
+  return addHome(world, household, spot, rng.pick(labels));
+}
+
+/** A real house or apartment building nobody in the game lives in yet. */
+function realHome(world) {
+  const { sites } = world.era.homes;
+  if (!sites) return null;
+  const taken = new Set([...world.locations.values()].map((l) => l.structure?.id));
+  const free = sites.filter((s) => !taken.has(s.structure.id));
+  return free.length ? world.rng.pick(free) : findHomeSpot(world);
+}
+
+function addHome(world, household, spot, label) {
+  const { era } = world;
   return world.addLocation({
     id: `home-${household.id}`,
-    name: `${household.name} ${rng.pick(labels)}`,
+    name: `${household.name} ${label}`,
     type: 'home',
     building: era.homes.building,
     icon: era.homes.icon,
@@ -125,7 +145,7 @@ function fitHome(world, household) {
   const pool = fits.length ? fits : [types.reduce((a, b) => (sleepCapacity(b) > sleepCapacity(a) ? b : a))];
   const type = pool[hashString(household.id) % pool.length];
   home.building = type.id;
-  home.name = `${household.name} ${type.label}`;
+  if (!home.structure) home.name = `${household.name} ${type.label}`;
 }
 
 /**
