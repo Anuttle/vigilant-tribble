@@ -1,0 +1,170 @@
+{
+  "id": "indianapolis",
+  "name": "Indianapolis",
+  "region": "Indiana",
+  "blurb": "Monument Circle, the domed Statehouse and the canal in Indianapolis, Indiana, from real map data.",
+  "center": [
+    39.769,
+    -86.1595
+  ],
+  "size": [
+    1344,
+    1216
+  ],
+  "up": 0,
+  "domes": [
+    "Indiana State Capitol Building"
+  ],
+  "heights": {
+    "Indiana State Capitol Building": 25
+  },
+  "landmarks": [
+    {
+      "kind": "obelisk",
+      "name": "Soldiers and Sailors Monument",
+      "building": "Soldiers and Sailors Monument",
+      "height": 87
+    }
+  ],
+  "homes": {
+    "center": [
+      39.771,
+      -86.158
+    ],
+    "reach": 680,
+    "maxArea": 1800,
+    "maxHeight": 60
+  },
+  "places": {
+    "techhub": {
+      "name": "Circle City Works",
+      "near": [
+        39.769,
+        -86.156
+      ],
+      "minArea": 500
+    },
+    "cityhall": {
+      "name": "Indiana Statehouse",
+      "building": "Indiana State Capitol Building"
+    },
+    "library": {
+      "name": "Meridian Library",
+      "near": [
+        39.7725,
+        -86.1575
+      ],
+      "minArea": 500
+    },
+    "depot": {
+      "name": "Union Storehouse",
+      "near": [
+        39.7645,
+        -86.159
+      ],
+      "minArea": 500
+    },
+    "hospital": {
+      "name": "Capitol Hospital",
+      "near": [
+        39.771,
+        -86.1625
+      ],
+      "minArea": 800
+    },
+    "school": {
+      "name": "Vermont Street School",
+      "near": [
+        39.7725,
+        -86.155
+      ],
+      "minArea": 500
+    },
+    "cafe": {
+      "name": "Circle Café",
+      "near": [
+        39.7675,
+        -86.1575
+      ],
+      "minArea": 250
+    },
+    "bar": {
+      "name": "The Pit Stop",
+      "near": [
+        39.766,
+        -86.159
+      ],
+      "minArea": 250
+    },
+    "gym": {
+      "name": "Market Street Gym",
+      "near": [
+        39.7685,
+        -86.154
+      ],
+      "minArea": 300
+    },
+    "market": {
+      "name": "Delaware Market",
+      "near": [
+        39.768,
+        -86.153
+      ],
+      "minArea": 300
+    },
+    "park": {
+      "name": "Memorial Green",
+      "open": [
+        39.7735,
+        -86.157
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "plaza": {
+      "name": "Statehouse Lawn",
+      "open": [
+        39.769,
+        -86.162
+      ],
+      "radius": 9,
+      "reach": 520
+    },
+    "sawmill": {
+      "name": "Canal Sawmill",
+      "open": [
+        39.7715,
+        -86.165
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "farm": {
+      "name": "Community Garden",
+      "open": [
+        39.7735,
+        -86.162
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "pines": {
+      "name": "University Grove",
+      "open": [
+        39.7738,
+        -86.157
+      ],
+      "radius": 9,
+      "reach": 520
+    },
+    "quarry": {
+      "name": "Limestone Yard",
+      "open": [
+        39.7655,
+        -86.165
+      ],
+      "radius": 9,
+      "reach": 520
+    }
+  }
+}

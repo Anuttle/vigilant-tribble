@@ -1,0 +1,157 @@
+{
+  "id": "marquette",
+  "name": "Marquette",
+  "region": "Michigan",
+  "blurb": "A giant iron ore dock standing in Lake Superior, sandstone downtown blocks and wooded hills in Marquette, Michigan, from real map data.",
+  "center": [
+    46.543,
+    -87.3945
+  ],
+  "size": [
+    1216,
+    1280
+  ],
+  "up": 270,
+  "domes": [
+    "Marquette County Courthouse"
+  ],
+  "heights": {
+    "D.S.S.&A. Ore Dock #6": 26,
+    "Marquette Regional History Center": 9
+  },
+  "homes": {
+    "center": [
+      46.545,
+      -87.395
+    ],
+    "reach": 620
+  },
+  "places": {
+    "techhub": {
+      "name": "Harborview Offices",
+      "near": [
+        46.5437,
+        -87.3922
+      ],
+      "minArea": 300
+    },
+    "cityhall": {
+      "name": "Marquette City Hall",
+      "building": "Marquette City Hall"
+    },
+    "library": {
+      "name": "Peter White Public Library",
+      "building": "Peter White Public Library"
+    },
+    "depot": {
+      "name": "Ore Yard Storehouse",
+      "near": [
+        46.5415,
+        -87.3935
+      ],
+      "minArea": 300
+    },
+    "hospital": {
+      "name": "Superior Hospital",
+      "near": [
+        46.54,
+        -87.399
+      ],
+      "minArea": 500
+    },
+    "school": {
+      "name": "Hillside School",
+      "near": [
+        46.5487,
+        -87.3928
+      ],
+      "minArea": 400
+    },
+    "cafe": {
+      "name": "Front Street Café",
+      "near": [
+        46.544,
+        -87.3935
+      ],
+      "minArea": 120
+    },
+    "bar": {
+      "name": "The Ore Boat",
+      "near": [
+        46.5432,
+        -87.395
+      ],
+      "minArea": 120
+    },
+    "gym": {
+      "name": "Washington Street Gym",
+      "near": [
+        46.5437,
+        -87.397
+      ],
+      "minArea": 200
+    },
+    "market": {
+      "name": "Harbor Market",
+      "near": [
+        46.5427,
+        -87.3958
+      ],
+      "minArea": 150
+    },
+    "park": {
+      "name": "Lower Harbor Park",
+      "open": [
+        46.5425,
+        -87.3915
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "plaza": {
+      "name": "Harbor Green",
+      "open": [
+        46.5435,
+        -87.391
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "sawmill": {
+      "name": "Lakeside Sawmill",
+      "open": [
+        46.5385,
+        -87.392
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "farm": {
+      "name": "Hilltop Garden",
+      "open": [
+        46.5455,
+        -87.3985
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "pines": {
+      "name": "North Woods",
+      "open": [
+        46.548,
+        -87.399
+      ],
+      "radius": 9,
+      "reach": 520
+    },
+    "quarry": {
+      "name": "Sandstone Quarry",
+      "open": [
+        46.5385,
+        -87.399
+      ],
+      "radius": 9,
+      "reach": 520
+    }
+  }
+}

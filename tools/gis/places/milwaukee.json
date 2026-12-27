@@ -1,0 +1,162 @@
+{
+  "id": "milwaukee",
+  "name": "Milwaukee",
+  "region": "Wisconsin",
+  "blurb": "City Hall’s tall clock tower, the river, the Third Ward and the Lake Michigan shore in Milwaukee, Wisconsin, from real map data.",
+  "center": [
+    43.0385,
+    -87.904
+  ],
+  "size": [
+    1344,
+    1280
+  ],
+  "up": 0,
+  "heights": {
+    "Milwaukee City Hall": 36
+  },
+  "towers": {
+    "Milwaukee City Hall": 108
+  },
+  "homes": {
+    "center": [
+      43.044,
+      -87.901
+    ],
+    "reach": 650,
+    "maxArea": 1500,
+    "maxHeight": 80
+  },
+  "places": {
+    "techhub": {
+      "name": "Water Street Works",
+      "near": [
+        43.038,
+        -87.9085
+      ],
+      "minArea": 500
+    },
+    "cityhall": {
+      "name": "Milwaukee City Hall",
+      "building": "Milwaukee City Hall"
+    },
+    "library": {
+      "name": "East Side Library",
+      "near": [
+        43.0425,
+        -87.9035
+      ],
+      "minArea": 500
+    },
+    "depot": {
+      "name": "Third Ward Storehouse",
+      "near": [
+        43.034,
+        -87.9065
+      ],
+      "minArea": 600
+    },
+    "hospital": {
+      "name": "Lakeshore Hospital",
+      "near": [
+        43.0435,
+        -87.9005
+      ],
+      "minArea": 900
+    },
+    "school": {
+      "name": "Juneau School",
+      "near": [
+        43.0455,
+        -87.905
+      ],
+      "minArea": 700
+    },
+    "cafe": {
+      "name": "Riverwalk Café",
+      "near": [
+        43.036,
+        -87.9095
+      ],
+      "minArea": 250
+    },
+    "bar": {
+      "name": "The Cream City Tap",
+      "near": [
+        43.035,
+        -87.907
+      ],
+      "minArea": 250
+    },
+    "gym": {
+      "name": "Third Ward Gym",
+      "near": [
+        43.0335,
+        -87.908
+      ],
+      "minArea": 300
+    },
+    "market": {
+      "name": "Broadway Market",
+      "near": [
+        43.033,
+        -87.9065
+      ],
+      "minArea": 400
+    },
+    "park": {
+      "name": "Lakefront Park",
+      "open": [
+        43.0425,
+        -87.897
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "plaza": {
+      "name": "Cathedral Square",
+      "open": [
+        43.042,
+        -87.905
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "sawmill": {
+      "name": "Harbor Sawmill",
+      "open": [
+        43.0345,
+        -87.8985
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "farm": {
+      "name": "Bluff Garden",
+      "open": [
+        43.045,
+        -87.8965
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "pines": {
+      "name": "Juneau Grove",
+      "open": [
+        43.044,
+        -87.896
+      ],
+      "radius": 9,
+      "reach": 520
+    },
+    "quarry": {
+      "name": "Lakeside Stone Yard",
+      "open": [
+        43.036,
+        -87.8975
+      ],
+      "radius": 9,
+      "reach": 520
+    }
+  }
+}

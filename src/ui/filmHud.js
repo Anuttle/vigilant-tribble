@@ -37,7 +37,7 @@ const NEWS = new Set(['building', 'drama', 'friendship', 'family', 'romance', 'd
 const NEWS_SECONDS = 16;
 
 export class FilmHud {
-  constructor(root, world, { onExit, onMenu, getView, setSpeed }) {
+  constructor(root, world, { onExit, onMenu, onRegion, getView, setSpeed }) {
     this.world = world;
     this.getView = getView;
     this.setSpeed = setSpeed;
@@ -53,6 +53,7 @@ export class FilmHud {
     this.el.innerHTML = `
       <div class="glass film-top"><div id="fClock"></div><div id="fTown"></div></div>
       <div class="film-corner">
+        ${onRegion ? '<button class="glass" data-film="region">🗺️ Region</button>' : ''}
         <button class="glass" data-film="menu">🏠 Menu</button>
         <button class="glass" data-film="exit" title="Back to playing (F)">🎮 Play mode</button>
       </div>
@@ -79,6 +80,7 @@ export class FilmHud {
       const d = t.dataset;
       if (d.film === 'exit') onExit();
       else if (d.film === 'menu') onMenu();
+      else if (d.film === 'region') onRegion();
       else if (d.film === 'camera') this.setCamera(d.mode);
       else if (d.film === 'speed') this.changeSpeed(Number(d.i));
       else if (d.film === 'event') this.trigger(d.id);

@@ -1,0 +1,156 @@
+{
+  "id": "chicago",
+  "name": "Chicago",
+  "region": "Illinois",
+  "blurb": "Skyscrapers and the river bending through the Loop, with Millennium Park beside them, from real map data.",
+  "center": [
+    41.8842,
+    -87.6275
+  ],
+  "size": [
+    1536,
+    1344
+  ],
+  "up": 0,
+  "heights": {
+    "Merchandise Mart": 104,
+    "Wrigley Building": 130,
+    "Marina City 1": 179,
+    "Marina City 2": 179,
+    "Chicago City Hall": 66,
+    "Harold Washington Library Center": 50
+  },
+  "homes": {
+    "center": [
+      41.8885,
+      -87.627
+    ],
+    "reach": 800,
+    "maxArea": 3000,
+    "maxHeight": 300
+  },
+  "places": {
+    "techhub": {
+      "name": "Merchandise Mart",
+      "building": "Merchandise Mart"
+    },
+    "cityhall": {
+      "name": "Chicago City Hall",
+      "building": "Chicago City Hall"
+    },
+    "library": {
+      "name": "Cultural Center Library",
+      "building": "Chicago Cultural Center"
+    },
+    "depot": {
+      "name": "River Storehouse",
+      "near": [
+        41.889,
+        -87.6385
+      ],
+      "minArea": 600
+    },
+    "hospital": {
+      "name": "Riverbend Hospital",
+      "near": [
+        41.8905,
+        -87.62
+      ],
+      "minArea": 900
+    },
+    "school": {
+      "name": "Loop School",
+      "near": [
+        41.88,
+        -87.629
+      ],
+      "minArea": 900
+    },
+    "cafe": {
+      "name": "Under the L Café",
+      "near": [
+        41.8855,
+        -87.6275
+      ],
+      "minArea": 250
+    },
+    "bar": {
+      "name": "The Blue Note",
+      "near": [
+        41.8895,
+        -87.631
+      ],
+      "minArea": 250
+    },
+    "gym": {
+      "name": "Wabash Gym",
+      "near": [
+        41.8815,
+        -87.626
+      ],
+      "minArea": 300
+    },
+    "market": {
+      "name": "State Street Market",
+      "near": [
+        41.8835,
+        -87.6278
+      ],
+      "minArea": 400
+    },
+    "park": {
+      "name": "Millennium Park",
+      "open": [
+        41.883,
+        -87.6225
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "plaza": {
+      "name": "Lakeside Green",
+      "open": [
+        41.8845,
+        -87.6195
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "sawmill": {
+      "name": "River Mouth Sawmill",
+      "open": [
+        41.8875,
+        -87.618
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "farm": {
+      "name": "Park Garden",
+      "open": [
+        41.881,
+        -87.6215
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "pines": {
+      "name": "Grant Park Grove",
+      "open": [
+        41.8795,
+        -87.6215
+      ],
+      "radius": 9,
+      "reach": 520
+    },
+    "quarry": {
+      "name": "Riverside Stone Yard",
+      "open": [
+        41.887,
+        -87.64
+      ],
+      "radius": 9,
+      "reach": 520
+    }
+  }
+}

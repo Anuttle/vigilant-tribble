@@ -27,13 +27,13 @@ const PANEL_INTERVAL_MS = 200;
 const MOVE_KEYS = { w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right' };
 
 export class GameView {
-  constructor(root, game, { onSave, onLoad, onMenu, onQuality, quality = 'auto', create3D = null, film = false }) {
+  constructor(root, game, { onSave, onLoad, onMenu, onRegion, onQuality, quality = 'auto', create3D = null, film = false }) {
     this.startInFilm = film;
     this.quality = quality;
     this.root = root;
     this.world = game.world;
     this.sim = game.sim;
-    this.callbacks = { onSave, onLoad, onMenu, onQuality, create3D };
+    this.callbacks = { onSave, onLoad, onMenu, onRegion, onQuality, create3D };
     this.speed = 1;
     this.selectedId = this.world.possessedCharacters()[0]?.id ?? null;
     this.logTab = 'highlights';
@@ -68,6 +68,7 @@ export class GameView {
           <button data-cmd="film" title="Full-screen world with camera tools for recording video (F)">🎬 Film</button>
           <button data-cmd="save">💾 Save</button>
           <button data-cmd="load">📂 Load</button>
+          ${era.map && this.callbacks.onRegion ? '<button data-cmd="region" title="Pull back to the whole Midwest">🗺️ Region</button>' : ''}
           <button data-cmd="menu">🏠 Eras</button>
         </div>
       </header>
@@ -173,6 +174,7 @@ export class GameView {
       setSpeed: () => (this.accumulator %= 1),
       onExit: () => this.setFilm(false),
       onMenu: () => this.callbacks.onMenu(),
+      onRegion: this.world.era.map && this.callbacks.onRegion ? () => this.callbacks.onRegion() : null,
     });
   }
 
@@ -384,6 +386,9 @@ export class GameView {
         return;
       case 'menu':
         this.callbacks.onMenu();
+        break;
+      case 'region':
+        this.callbacks.onRegion();
         return;
     }
     this.renderPanels(true);

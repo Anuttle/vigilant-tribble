@@ -1,0 +1,150 @@
+{
+  "id": "fargo",
+  "name": "Fargo",
+  "region": "North Dakota",
+  "blurb": "Broadway, the railway and the winding Red River in Fargo, North Dakota, flat to the horizon, from real map data.",
+  "center": [
+    46.8775,
+    -96.7845
+  ],
+  "size": [
+    1344,
+    1216
+  ],
+  "up": 0,
+  "homes": {
+    "center": [
+      46.879,
+      -96.787
+    ],
+    "reach": 650
+  },
+  "places": {
+    "techhub": {
+      "name": "Broadway Works",
+      "near": [
+        46.8765,
+        -96.788
+      ],
+      "minArea": 300
+    },
+    "cityhall": {
+      "name": "Fargo City Hall",
+      "building": "Fargo City Hall"
+    },
+    "library": {
+      "name": "Fargo Public Library",
+      "building": "Fargo Public Library"
+    },
+    "depot": {
+      "name": "Railway Storehouse",
+      "near": [
+        46.875,
+        -96.788
+      ],
+      "minArea": 300
+    },
+    "hospital": {
+      "name": "Red River Hospital",
+      "near": [
+        46.88,
+        -96.785
+      ],
+      "minArea": 500
+    },
+    "school": {
+      "name": "Broadway School",
+      "near": [
+        46.879,
+        -96.792
+      ],
+      "minArea": 300
+    },
+    "cafe": {
+      "name": "Snowdrift Café",
+      "near": [
+        46.8772,
+        -96.7877
+      ],
+      "minArea": 120
+    },
+    "bar": {
+      "name": "The Long Winter",
+      "near": [
+        46.8765,
+        -96.787
+      ],
+      "minArea": 120
+    },
+    "gym": {
+      "name": "Roberts Street Gym",
+      "near": [
+        46.878,
+        -96.7892
+      ],
+      "minArea": 200
+    },
+    "market": {
+      "name": "Fifth Street Market",
+      "near": [
+        46.877,
+        -96.789
+      ],
+      "minArea": 200
+    },
+    "park": {
+      "name": "Red River Park",
+      "open": [
+        46.879,
+        -96.78
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "plaza": {
+      "name": "Broadway Square",
+      "open": [
+        46.878,
+        -96.787
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "sawmill": {
+      "name": "River Sawmill",
+      "open": [
+        46.8745,
+        -96.779
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "farm": {
+      "name": "Levee Garden",
+      "open": [
+        46.88,
+        -96.78
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "pines": {
+      "name": "Riverbend Grove",
+      "open": [
+        46.881,
+        -96.779
+      ],
+      "radius": 9,
+      "reach": 520
+    },
+    "quarry": {
+      "name": "Prairie Stone Yard",
+      "open": [
+        46.874,
+        -96.783
+      ],
+      "radius": 9,
+      "reach": 520
+    }
+  }
+}

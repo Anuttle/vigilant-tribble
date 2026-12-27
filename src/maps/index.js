@@ -27,7 +27,7 @@ export async function loadTerrain(id) {
     surface: raw.surface,
     deck: raw.deck,
     building: new Uint16Array(raw.building.buffer),
-    buildings: raw.buildings, // [base, top, style] per building id
+    buildings: new Uint16Array(raw.buildings.buffer), // [base, top, style] per building id
     trees: new Uint16Array(raw.trees.buffer), // x, y in eighths of a metre
     streets,
     lift,
@@ -35,7 +35,7 @@ export async function loadTerrain(id) {
   };
 }
 
-async function inflate(base64) {
+export async function inflate(base64) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
   return new Uint8Array(await new Response(stream).arrayBuffer());

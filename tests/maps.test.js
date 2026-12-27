@@ -15,7 +15,7 @@ for (const [id, map] of Object.entries(MAPS)) {
 
   test(`${id}: the block grid unpacks to the size it claims`, () => {
     for (const layer of ['ground', 'surface', 'building', 'deck']) assert.equal(land[layer].length, w * d, layer);
-    assert.ok(land.ground.every((h) => h >= -8 && h < 120));
+    assert.ok(land.ground.every((h) => h >= -8 && h < 240));
     const highest = land.building.reduce((a, b) => Math.max(a, b), 0);
     assert.ok(land.buildings.length >= (highest + 1) * 3);
   });

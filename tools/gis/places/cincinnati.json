@@ -1,0 +1,196 @@
+{
+  "id": "cincinnati",
+  "name": "Cincinnati",
+  "region": "Ohio",
+  "blurb": "The Roebling Suspension Bridge over the Ohio River and the downtown behind it in Cincinnati, Ohio, from real map data.",
+  "center": [
+    39.0972,
+    -84.511
+  ],
+  "size": [
+    1216,
+    1728
+  ],
+  "up": 0,
+  "skip": [
+    "John A. Roebling Bridge"
+  ],
+  "landmarks": [
+    {
+      "kind": "suspension",
+      "name": "Roebling Suspension Bridge",
+      "from": [
+        39.09068,
+        -84.5093
+      ],
+      "to": [
+        39.0953,
+        -84.51048
+      ],
+      "height": 52,
+      "deck": 20,
+      "width": 13,
+      "towers": [
+        0.175,
+        0.789
+      ]
+    },
+    {
+      "kind": "towboat",
+      "name": "Ohio River towboat",
+      "from": [
+        39.0931,
+        -84.5185
+      ],
+      "to": [
+        39.0937,
+        -84.5045
+      ]
+    }
+  ],
+  "homes": {
+    "center": [
+      39.1035,
+      -84.511
+    ],
+    "reach": 650,
+    "maxArea": 1800,
+    "maxHeight": 70
+  },
+  "places": {
+    "techhub": {
+      "name": "Queen City Works",
+      "near": [
+        39.1022,
+        -84.5095
+      ],
+      "minArea": 500
+    },
+    "cityhall": {
+      "name": "City Hall Annex",
+      "near": [
+        39.1035,
+        -84.5165
+      ],
+      "minArea": 500
+    },
+    "library": {
+      "name": "Vine Street Library",
+      "near": [
+        39.1048,
+        -84.5118
+      ],
+      "minArea": 500
+    },
+    "depot": {
+      "name": "Riverfront Storehouse",
+      "near": [
+        39.0985,
+        -84.5165
+      ],
+      "minArea": 500
+    },
+    "hospital": {
+      "name": "Queen City Hospital",
+      "near": [
+        39.1045,
+        -84.5085
+      ],
+      "minArea": 700
+    },
+    "school": {
+      "name": "Walnut Hill School",
+      "near": [
+        39.105,
+        -84.514
+      ],
+      "minArea": 500
+    },
+    "cafe": {
+      "name": "Fountain Café",
+      "near": [
+        39.1025,
+        -84.5125
+      ],
+      "minArea": 250
+    },
+    "bar": {
+      "name": "The Riverboat",
+      "near": [
+        39.0995,
+        -84.514
+      ],
+      "minArea": 250
+    },
+    "gym": {
+      "name": "Fourth Street Gym",
+      "near": [
+        39.0998,
+        -84.513
+      ],
+      "minArea": 300
+    },
+    "market": {
+      "name": "Main Street Market",
+      "near": [
+        39.104,
+        -84.51
+      ],
+      "minArea": 300
+    },
+    "park": {
+      "name": "Riverfront Park",
+      "open": [
+        39.0957,
+        -84.5092
+      ],
+      "radius": 10,
+      "reach": 160
+    },
+    "plaza": {
+      "name": "Riverside Lawn",
+      "open": [
+        39.0957,
+        -84.5116
+      ],
+      "radius": 10,
+      "reach": 160
+    },
+    "sawmill": {
+      "name": "River Sawmill",
+      "open": [
+        39.0958,
+        -84.5128
+      ],
+      "radius": 8,
+      "reach": 160
+    },
+    "farm": {
+      "name": "Covington Garden",
+      "open": [
+        39.0902,
+        -84.5115
+      ],
+      "radius": 10,
+      "reach": 160
+    },
+    "pines": {
+      "name": "River Grove",
+      "open": [
+        39.0962,
+        -84.508
+      ],
+      "radius": 9,
+      "reach": 160
+    },
+    "quarry": {
+      "name": "Levee Stone Yard",
+      "open": [
+        39.09,
+        -84.5075
+      ],
+      "radius": 9,
+      "reach": 160
+    }
+  }
+}

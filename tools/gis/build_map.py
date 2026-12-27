@@ -154,6 +154,8 @@ class Builder:
         self.surfaces()
         self.streets()
         self.buildings()
+        if self.cfg.get('wildBlock'):
+            self.coarsen(self.cfg['wildBlock'])
         self.graph()
         self.trees()
         self.places()
@@ -215,6 +217,12 @@ class Builder:
     def check_alignment(self, water):
         """Stop if the mapped shoreline and the low ground disagree: a sign the two sources are offset."""
         low = self.height < 0.35
+        # Lakes that sit higher up (see `POND`) say nothing about this shoreline.
+        for f in self.data['water']:
+            if 'Polygon' in f['geometry']['type']:
+                m = self.mask([self.geom(f)])
+                if m.any() and np.median(self.height[m]) > 1.5:
+                    water = water & ~m
         if water.mean() < 0.02:
             return
         overlap = (water & low).sum() / (water | low).sum()
@@ -307,7 +315,7 @@ class Builder:
         self.bid = np.zeros((self.d, self.w), np.uint16)
         self.blds = [None]
         heights = self.cfg.get('heights', {})
-        skip = {m['building'] for m in self.cfg.get('landmarks', []) if 'building' in m}
+        skip = {m['building'] for m in self.cfg.get('landmarks', []) if 'building' in m} | set(self.cfg.get('skip', []))
         for f in self.data['building']:
             p = f['properties']
             g = self.geom(f)
@@ -323,14 +331,25 @@ class Builder:
             if not h:
                 h = {'house': 7, 'garage': 3, 'shed': 3, 'roof': 4, 'shelter': 3, 'parking': 12, 'apartments': 11}.get(cls) or min(14, 4 + math.sqrt(n) / 5)
             base = int(np.clip(np.percentile(self.ground[m], 30), 1, 240))
-            top = int(np.clip(max(base + 3, round(base + h)), 0, 246))
+            top = int(max(base + 3, round(base + h)))
             top = max(top, int(self.ground[m].max()) + 2)
             style = {'church': 5, 'parking': 6, 'garage': 7, 'shed': 7, 'industrial': 7, 'roof': 7, 'house': 8, 'detached': 8}.get(cls)
             if style is None:
                 style = 4 if h > 38 else int(self.rng.choice([0, 1, 2, 3], p=[0.42, 0.22, 0.22, 0.14])) if n > 180 or h > 9 else 8
             self.bid[m] = len(self.blds)
-            self.blds.append(dict(base=base, top=min(top, 247), style=style, n=n, name=name, cls=cls, c=(g.centroid.x, g.centroid.y), g=g))
+            self.blds.append(dict(base=base, top=top, style=style, n=n, name=name, cls=cls, c=(g.centroid.x, g.centroid.y), g=g))
             self.surface[m] = np.where(self.surface[m] == WATER, WATER, PAVED)
+
+    def coarsen(self, n):
+        """Steep towns only: n-metre blocks on slopes with no street or building near, for far less to draw."""
+        used = (self.bid > 0) | (self.deck > 0) | np.isin(self.surface, (WATER, POND, ROAD, RAIL, PARKING, PATH))
+        d, w = self.d // n * n, self.w // n * n
+        cells = self.ground[:d, :w].reshape(d // n, n, w // n, n)
+        level = np.maximum(1, np.round(cells.mean(axis=(1, 3)) / 2) * 2).astype(int)
+        near = blur(used, 10) > 0.001
+        wild = ~near[:d, :w].reshape(d // n, n, w // n, n).any(axis=(1, 3))
+        big = lambda a: a.repeat(n, 0).repeat(n, 1)
+        self.ground[:d, :w] = np.where(big(wild), big(level), self.ground[:d, :w])
 
     # ---- people's routes
 
@@ -444,7 +463,10 @@ class Builder:
         self.homes = []
         for _, i in sorted(homes):
             s = self.structure(i)
-            if self.approach(*s['structure']['door'])[1] <= 2 and all(math.hypot(s['x'] - o['x'], s['y'] - o['y']) > 16 for o in self.homes):
+            door = s['structure']['door']
+            if self.bid[int(door[1]), int(door[0])]:
+                continue  # walled in on every side
+            if self.approach(*door)[1] <= 2 and all(math.hypot(s['x'] - o['x'], s['y'] - o['y']) > 16 for o in self.homes):
                 self.homes.append(s)
         self.homes = self.homes[:70]
         self.lots = []
@@ -487,7 +509,7 @@ class Builder:
             dx, dy = q.x - p.x, q.y - p.y
             n = math.hypot(dx, dy) or 1
             for sign in (1, -1):
-                ox, oy = p.x - dy / n * sign * 1.7, p.y + dx / n * sign * 1.7
+                ox, oy = round(p.x - dy / n * sign * 1.7, 1), round(p.y + dx / n * sign * 1.7, 1)
                 if not (1 <= ox < self.w - 1 and 1 <= oy < self.d - 1) or self.bid[int(oy), int(ox)] or self.surface[int(oy), int(ox)] in (WATER, POND):
                     continue
                 d, walls = self.approach(ox, oy)
@@ -567,16 +589,22 @@ class Builder:
         # Heights compress far better as differences from the block to the left.
         g = (np.clip(self.ground, -GROUND_OFFSET, 247) + GROUND_OFFSET).astype(np.uint8)
         delta = np.diff(g, axis=1, prepend=np.uint8(0)).astype(np.uint8)
-        blds = np.array([[0, 0, 0]] + [[b['base'], b['top'], b['style']] for b in self.blds[1:]], np.uint8)
+        blds = np.array([[0, 0, 0]] + [[b['base'], b['top'], b['style']] for b in self.blds[1:]], '<u2')
         lift = self.lift and {('from' if k == 'from_' else k): v for k, v in self.lift.items()}
-        body = dict(ground=pack(delta), surface=pack(self.surface), building=pack(self.bid.astype('<u2')), deck=pack(self.deck.astype(np.uint8)), buildings=pack(blds), trees=pack(tree))
         marks = self.landmarks()
         for m in marks:
             # Room around cable railways and the feet of arches.
             line, feet = LineString([m['from'], m['to']]), [Point(m['from']), Point(m['to'])]
             self.tree = [t for t in self.tree if (line.distance(Point(t)) > 9 if m['kind'] == 'funicular' else min(f.distance(Point(t)) for f in feet) > 14)]
+        # A suspended deck hangs from its cables: no legs under it.
+        for m in marks:
+            if m['kind'] == 'suspension':
+                span = LineString([m['from'], m['to']])
+                self.piers = [p for p in self.piers if span.distance(Point(p[0], p[1])) > 14]
         tree = np.array([[round(x * 8), round(y * 8)] for x, y in self.tree], '<u2')
-        extras = dict(piers=self.piers, landmarks=marks, domes=[i for i, b in enumerate(self.blds) if b and b['name'] in cfg.get('domes', [])])
+        body = dict(ground=pack(delta), surface=pack(self.surface), building=pack(self.bid.astype('<u2')), deck=pack(self.deck.astype(np.uint8)), buildings=pack(blds), trees=pack(tree))
+        extras = dict(piers=self.piers, landmarks=marks, domes=[i for i, b in enumerate(self.blds) if b and b['name'] in cfg.get('domes', [])],
+                      towers=[[i, cfg['towers'][b['name']]] for i, b in enumerate(self.blds) if b and b['name'] in cfg.get('towers', {})])
         streets = dict(nodes=[v for p in self.nodes for v in p], edges=self.edges)
         (out / 'terrain.js').write_text('// Made by tools/gis/build_map.py. Do not edit.\nexport const lift = %s;\nexport const extras = %s;\nexport const streets = %s;\nexport const layers = %s;\n' % (
             json.dumps(lift), json.dumps(extras, separators=(',', ':')), json.dumps(streets, separators=(',', ':')), json.dumps(body, separators=(',\n', ':'))))
@@ -586,7 +614,7 @@ class Builder:
     @staticmethod
     def register(maps):
         """List every built map, so a new town needs no code."""
-        ids = sorted(p.parent.name for p in maps.glob('*/index.js'))
+        ids = sorted(p.parent.name for p in maps.glob('*/index.js') if (p.parent / 'terrain.js').exists())
         (maps / 'registry.js').write_text('// Made by tools/gis/build_map.py. Do not edit.\n' + ''.join(f"import {{ map as {i} }} from './{i}/index.js';\n" for i in ids)
                                          + '\nexport const MAPS = { %s };\n\nexport const TERRAIN = {\n%s};\n' % (', '.join(ids), ''.join(f"  {i}: () => import('./{i}/terrain.js'),\n" for i in ids)))
 

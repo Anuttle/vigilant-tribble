@@ -120,6 +120,7 @@ export class VoxelTerrain {
       if (style === CHURCH && !deepest.has(b)) deepest.set(b, k);
     }
     for (const b of map.extras.domes) this.raiseDome(top, b);
+    for (const [b, height] of map.extras.towers) this.raiseTower(top, b, height);
     for (const [b, k] of deepest) {
       for (let j = 0; j < 5; j++) {
         for (let i = 0; i < 5; i++) {
@@ -131,13 +132,32 @@ export class VoxelTerrain {
     return top;
   }
 
+  /** Middle of a building's footprint, and its area. */
+  middleOf(b) {
+    const { building } = this.map;
+    let [n, x, y] = [0, 0, 0];
+    for (let k = 0; k < building.length; k++) if (building[k] === b) [n, x, y] = [n + 1, x + (k % this.w), y + Math.floor(k / this.w)];
+    return [Math.round(x / n), Math.round(y / n), n];
+  }
+
+  /** A clock tower with a pointed cap, `height` metres to its tip. */
+  raiseTower(top, b, height) {
+    const [cx, cy] = this.middleOf(b);
+    const { building, buildings } = this.map;
+    const tip = buildings[b * 3] + height;
+    for (let j = -5; j <= 5; j++) {
+      for (let i = -5; i <= 5; i++) {
+        const k = (cy + j) * this.w + cx + i;
+        if (building[k] === b) top[k] = Math.max(top[k], tip - 4 * Math.max(Math.abs(i), Math.abs(j)) - (Math.abs(i) + Math.abs(j) ? 3 : 0));
+      }
+    }
+  }
+
   /** A drum and dome over the middle of a building. */
   raiseDome(top, b) {
     const { building, buildings } = this.map;
-    let [n, x, y] = [0, 0, 0];
-    for (let k = 0; k < building.length; k++) if (building[k] === b) [n, x, y] = [n + 1, x + (k % this.w), y + Math.floor(k / this.w)];
+    const [cx, cy, n] = this.middleOf(b);
     const r = Math.max(5, Math.min(11, Math.round(Math.sqrt(n) / 7)));
-    const [cx, cy] = [Math.round(x / n), Math.round(y / n)];
     const roof = buildings[b * 3 + 1];
     for (let j = -r; j <= r; j++) {
       for (let i = -r; i <= r; i++) {
@@ -333,23 +353,10 @@ export class VoxelTerrain {
           mask[j * W + i] = h === null ? 0 : (h + 64) * 100000 + idOf(k) + 1;
         }
       }
-      for (let j = 0; j < D; j++) {
-        for (let i = 0; i < W; i++) {
-          const id = mask[j * W + i];
-          if (!id) continue;
-          let a = 1;
-          while (i + a < W && mask[j * W + i + a] === id) a++;
-          let b = 1;
-          grow: while (j + b < D) {
-            for (let n = 0; n < a; n++) if (mask[(j + b) * W + i + n] !== id) break grow;
-            b++;
-          }
-          for (let n = 0; n < b; n++) mask.fill(0, (j + n) * W + i, (j + n) * W + i + a);
-          const k = (cj + j) * w + ci + i;
-          draw(i, j, a, b, heightOf(k), k);
-          i += a - 1;
-        }
-      }
+      greedy(mask, W, D, (i, j, a, b) => {
+        const k = (cj + j) * w + ci + i;
+        draw(i, j, a, b, heightOf(k), k);
+      });
     };
     layer(
       (k) => (this.building[k] ? this.top[k] : this.ground[k]),
@@ -546,8 +553,28 @@ const NO_INFO = [0, 0, 0, 0];
 const surfaceColor = (s) => SURFACE_COLORS[s];
 const sideColor = (s) => SIDE_COLORS[s];
 
+/** Merge equal neighbours into rectangles: draw(column, row, width, depth). 0 is empty. */
+export function greedy(mask, W, D, draw) {
+  for (let j = 0; j < D; j++) {
+    for (let i = 0; i < W; i++) {
+      const id = mask[j * W + i];
+      if (!id) continue;
+      let a = 1;
+      while (i + a < W && mask[j * W + i + a] === id) a++;
+      let b = 1;
+      grow: while (j + b < D) {
+        for (let n = 0; n < a; n++) if (mask[(j + b) * W + i + n] !== id) break grow;
+        b++;
+      }
+      for (let n = 0; n < b; n++) mask.fill(0, (j + n) * W + i, (j + n) * W + i + a);
+      draw(i, j, a, b);
+      i += a - 1;
+    }
+  }
+}
+
 /** Collects axis-aligned quads into one compact geometry. */
-class Quads {
+export class Quads {
   constructor() {
     this.count = 0;
     this.pos = [];
@@ -587,7 +614,7 @@ class Quads {
     geo.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.nor), 4, true));
     geo.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(this.col), 4, true));
     geo.setAttribute('kind', new THREE.BufferAttribute(new Uint8Array(this.kind), 1));
-    geo.setAttribute('info', new THREE.BufferAttribute(new Uint8Array(this.info), 4));
+    geo.setAttribute('info', new THREE.BufferAttribute(new Uint16Array(this.info), 4));
     const index = new Uint32Array(this.count * 6);
     for (let q = 0; q < this.count; q++) index.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
     geo.setIndex(new THREE.BufferAttribute(index, 1));

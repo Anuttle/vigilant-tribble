@@ -4,7 +4,8 @@ import { blocks } from './voxelTerrain.js';
 /**
  * Things a town is known for that its building map can't describe. Each kind
  * is drawn between the two points its settings give, so it works anywhere:
- * `arch`, `funicular` (cable railway) and `towboat`. Also bridge piers.
+ * `arch`, `obelisk`, `suspension` (bridge towers and cables; the deck comes
+ * from the map), `funicular` (cable railway) and `towboat`. Also bridge piers.
  */
 export class Landmarks {
   constructor(parent, { piers, landmarks }, site) {
@@ -54,6 +55,61 @@ export class Landmarks {
     }
     const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.55 });
     this.add(g, list, steel);
+  }
+
+  /** A tall stone monument on a stepped base. */
+  obelisk(parent, a, b, { height }, solid) {
+    const g = this.facing(parent, a.clone().lerp(b, 0.5).setY(Math.min(a.y, b.y)), b);
+    const list = [[26, 1, 26, 0, 0, 0, '#c9c2b2'], [20, 2, 20, 0, 1, 0, '#d3ccbc'], [13, 5, 13, 0, 3, 0, '#c9c2b2']];
+    const shaft = height - 18;
+    for (let y = 8; y < shaft; y++) {
+      const w = Math.round(8 - (4 * y) / shaft);
+      list.push([w, 1, w, 0, y, 0, y % 2 ? '#d3ccbc' : '#cbc4b4']);
+    }
+    list.push([7, 2, 7, 0, shaft, 0, '#d8d1c2'], [3, 5, 3, 0, shaft + 2, 0, '#c9c2b2'], [2, height - shaft - 7, 2, 0, shaft + 7, 0, '#5f8f7a']);
+    this.add(g, list, solid);
+  }
+
+  /**
+   * Towers and cables for a bridge from `from` to `to`. `towers` are fractions
+   * along it; cables sag between them, or run straight if `stayed`.
+   */
+  suspension(parent, a, b, { height, deck, width = 12, towers, stayed = false, color = '#4f7fa6', stone = '#b39b7a' }, solid) {
+    const g = this.facing(parent, a.clone().setY(0), b);
+    const L = Math.hypot(b.x - a.x, b.z - a.z);
+    const list = [];
+    const half = width / 2 + 1;
+    const at = towers.map((k) => k * L);
+    for (const x of at) {
+      for (const z of [-half, half]) list.push([stayed ? 2 : 6, height + 3, 3, x, -3, z, stone]);
+      list.push([stayed ? 2 : 6, 4, half * 2, x, height - 4, 0, stone]);
+      if (!stayed) list.push([6, 5, half * 2, x, -3, 0, stone]);
+    }
+    const reach = stayed ? (L * 0.48) / towers.length : 0;
+    const cable = (x) => {
+      if (stayed) return Math.max(...at.map((t) => height - (Math.abs(x - t) / reach) * (height - deck)));
+      const next = at.findIndex((t) => t > x);
+      if (next > 0) {
+        const [p, q] = [at[next - 1], at[next]];
+        const k = ((x - p) / (q - p)) * 2 - 1;
+        return deck + 3 + (height - deck - 3) * k * k;
+      }
+      return next === 0 ? deck + ((height - deck) * x) / at[0] : height - ((height - deck) * (x - at.at(-1))) / (L - at.at(-1));
+    };
+    for (let x = 0; x < L; x++) {
+      const y = cable(x);
+      if (y < deck) continue;
+      const step = Math.max(1, Math.ceil(Math.abs(cable(x + 1) - y)));
+      for (const z of [-half, half]) {
+        list.push([1, step, 0.7, x + 0.5, y, z, color]);
+        if (x % 6 === 0 && !stayed) list.push([0.3, y - deck, 0.3, x + 0.5, deck, z, color]);
+      }
+    }
+    if (stayed) {
+      // A fan of cables rather than one curve.
+      for (const t of at) for (const f of [0.25, 0.5, 0.75]) for (const s of [-1, 1]) for (let n = 0; n < reach * f; n++) for (const z of [-half, half]) list.push([1, Math.ceil((height - deck) / (reach * f)), 0.4, t + s * n, height - ((height - deck) * (n + 1)) / (reach * f), z, color]);
+    }
+    this.add(g, list, solid);
   }
 
   /** Two cars on one cable: as one climbs, the other comes down. */

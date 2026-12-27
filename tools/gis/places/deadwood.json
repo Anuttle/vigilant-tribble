@@ -1,0 +1,155 @@
+{
+  "id": "deadwood",
+  "name": "Deadwood",
+  "region": "South Dakota",
+  "blurb": "An old gold-rush main street squeezed into a steep Black Hills gulch in Deadwood, South Dakota, from real map data.",
+  "center": [
+    44.3765,
+    -103.73
+  ],
+  "size": [
+    1152,
+    1088
+  ],
+  "up": 315,
+  "homes": {
+    "center": [
+      44.3765,
+      -103.73
+    ],
+    "reach": 520
+  },
+  "places": {
+    "techhub": {
+      "name": "Gold Street Offices",
+      "near": [
+        44.377,
+        -103.7295
+      ],
+      "minArea": 150
+    },
+    "cityhall": {
+      "name": "Gulch City Hall",
+      "near": [
+        44.3745,
+        -103.73
+      ],
+      "minArea": 200
+    },
+    "library": {
+      "name": "Deadwood Public Library",
+      "building": "Deadwood Public Library"
+    },
+    "depot": {
+      "name": "Freight Storehouse",
+      "near": [
+        44.3785,
+        -103.7285
+      ],
+      "minArea": 200
+    },
+    "hospital": {
+      "name": "Black Hills Hospital",
+      "near": [
+        44.3735,
+        -103.729
+      ],
+      "minArea": 250
+    },
+    "school": {
+      "name": "Gulch School",
+      "near": [
+        44.373,
+        -103.732
+      ],
+      "minArea": 250
+    },
+    "cafe": {
+      "name": "Prospector’s Café",
+      "near": [
+        44.3763,
+        -103.73
+      ],
+      "minArea": 100
+    },
+    "bar": {
+      "name": "The Lucky Strike",
+      "near": [
+        44.3772,
+        -103.7298
+      ],
+      "minArea": 100
+    },
+    "gym": {
+      "name": "Main Street Gym",
+      "near": [
+        44.378,
+        -103.729
+      ],
+      "minArea": 120
+    },
+    "market": {
+      "name": "General Store",
+      "near": [
+        44.3757,
+        -103.7305
+      ],
+      "minArea": 120
+    },
+    "park": {
+      "name": "Creekside Park",
+      "open": [
+        44.375,
+        -103.729
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "plaza": {
+      "name": "Gulch Green",
+      "open": [
+        44.3745,
+        -103.729
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "sawmill": {
+      "name": "Creek Sawmill",
+      "open": [
+        44.3795,
+        -103.7265
+      ],
+      "radius": 7,
+      "reach": 520
+    },
+    "farm": {
+      "name": "Hillside Garden",
+      "open": [
+        44.373,
+        -103.73
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "pines": {
+      "name": "Ponderosa Grove",
+      "open": [
+        44.378,
+        -103.733
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "quarry": {
+      "name": "Old Diggings",
+      "open": [
+        44.372,
+        -103.734
+      ],
+      "radius": 8,
+      "reach": 520
+    }
+  },
+  "wildBlock": 4
+}

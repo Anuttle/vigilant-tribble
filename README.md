@@ -50,13 +50,16 @@ While you're in control, you choose actions from the palette. Social actions ask
 
 ## Real places
 
-Towns built from real map data in one-metre blocks: **Duluth, Minnesota** (Canal Park and the Lift Bridge), **St. Louis, Missouri** (the Arch, downtown and the riverfront) and **Dubuque, Iowa** (bluffs, the cable railway and the harbor). Land height, streets, water, building outlines and landmark positions are real. Interiors, unknown building heights, window patterns, and the people and jobs are made up.
+Towns built from real map data in one-metre blocks: one in each of the 12 Midwest states: Chicago, Cincinnati, Deadwood, Dubuque, Duluth, Fargo, Indianapolis, Marquette, Milwaukee, Omaha, St. Louis and Wichita. **The real Midwest** on the menu opens a block map of the whole region; pick a pin to fly down into a town. Land height, streets, water, building outlines and landmark positions are real. Interiors, unknown building heights, window patterns, and the people and jobs are made up.
 
 ```
 tools/gis/places/duluth.json   which part of the world, and which building plays which role
 tools/gis/build_map.py         downloads the data, lines the grid up with the streets, writes the map
 src/maps/<id>/index.js         places, homes, free lots (small, used by the simulation)
 src/maps/<id>/terrain.js       the block grid (compressed, loaded only when the town is opened)
+tools/gis/build_region.py      builds the region map (src/maps/region/)
+src/maps/region.js             loads it and works out where each town goes
+src/ui/three/regionView.js     draws it, with pins, night lights and the flight down
 src/eras/inPlace.js            the same era, moved into a real place
 src/ui/three/voxelTerrain.js   draws the blocks and answers "how high / can I walk here / which way"
 ```
@@ -68,9 +71,9 @@ pip install -r tools/gis/requirements.txt
 python3 tools/gis/build_map.py tools/gis/places/<town>.json --preview preview.png
 ```
 
-That's all: the town appears on the menu. Optional settings cover `landmarks` (arches, cable railways, boats), `domes`, `heights` for buildings the data gets wrong, and a `liftBridge`. The converter stops if the elevation and the map don't line up, and `npm test` checks doors, streets and homes for every map. The plan for the rest of the Midwest is in [docs/midwest-plan.md](docs/midwest-plan.md).
+That's all: the town appears on the menu and on the region map. Optional settings cover `landmarks` (arches, monuments, suspension bridges, cable railways, boats), `domes`, `towers`, `wildBlock` for steep country, `heights` for buildings the data gets wrong, and a `liftBridge`. The converter stops if the elevation and the map don't line up, and `npm test` checks doors, streets and homes for every map. The plan for the rest of the Midwest is in [docs/midwest-plan.md](docs/midwest-plan.md).
 
-Map data © OpenStreetMap contributors (ODbL) and Overture Maps Foundation; elevation from the US Geological Survey (public domain). Keep these credits visible.
+Map data © OpenStreetMap contributors (ODbL) and Overture Maps Foundation; elevation from the US Geological Survey (public domain). The region map uses Natural Earth, the USGS National Land Cover Database and Mapzen terrain tiles. Keep these credits visible.
 
 ## Architecture
 

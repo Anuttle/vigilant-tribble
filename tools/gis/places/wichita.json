@@ -1,0 +1,158 @@
+{
+  "id": "wichita",
+  "name": "Wichita",
+  "region": "Kansas",
+  "blurb": "The Arkansas River, the round blue-roofed Century II hall and wide prairie streets in Wichita, Kansas, from real map data.",
+  "center": [
+    37.6893,
+    -97.341
+  ],
+  "size": [
+    1344,
+    1280
+  ],
+  "up": 0,
+  "towers": {
+    "Historic Sedgwick County Courthouse": 45
+  },
+  "homes": {
+    "center": [
+      37.692,
+      -97.34
+    ],
+    "reach": 680,
+    "maxArea": 1200
+  },
+  "places": {
+    "techhub": {
+      "name": "Douglas Avenue Works",
+      "near": [
+        37.6865,
+        -97.337
+      ],
+      "minArea": 400
+    },
+    "cityhall": {
+      "name": "Historic Courthouse",
+      "building": "Historic Sedgwick County Courthouse"
+    },
+    "library": {
+      "name": "Riverside Library",
+      "near": [
+        37.685,
+        -97.3405
+      ],
+      "minArea": 500
+    },
+    "depot": {
+      "name": "Old Town Storehouse",
+      "near": [
+        37.688,
+        -97.335
+      ],
+      "minArea": 400
+    },
+    "hospital": {
+      "name": "Prairie Hospital",
+      "near": [
+        37.691,
+        -97.34
+      ],
+      "minArea": 700
+    },
+    "school": {
+      "name": "Third Street School",
+      "near": [
+        37.692,
+        -97.3365
+      ],
+      "minArea": 400
+    },
+    "cafe": {
+      "name": "Sunflower Café",
+      "near": [
+        37.6865,
+        -97.3355
+      ],
+      "minArea": 150
+    },
+    "bar": {
+      "name": "The Windmill",
+      "near": [
+        37.6875,
+        -97.3385
+      ],
+      "minArea": 150
+    },
+    "gym": {
+      "name": "First Street Gym",
+      "near": [
+        37.6885,
+        -97.3365
+      ],
+      "minArea": 250
+    },
+    "market": {
+      "name": "Main Street Market",
+      "near": [
+        37.6895,
+        -97.338
+      ],
+      "minArea": 250
+    },
+    "park": {
+      "name": "River Bend Park",
+      "open": [
+        37.69,
+        -97.345
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "plaza": {
+      "name": "Riverbank Plaza",
+      "open": [
+        37.686,
+        -97.3435
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "sawmill": {
+      "name": "River Sawmill",
+      "open": [
+        37.684,
+        -97.344
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "farm": {
+      "name": "Prairie Garden",
+      "open": [
+        37.6915,
+        -97.344
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "pines": {
+      "name": "Cottonwood Grove",
+      "open": [
+        37.6905,
+        -97.347
+      ],
+      "radius": 9,
+      "reach": 520
+    },
+    "quarry": {
+      "name": "Riverside Stone Yard",
+      "open": [
+        37.683,
+        -97.347
+      ],
+      "radius": 9,
+      "reach": 520
+    }
+  }
+}

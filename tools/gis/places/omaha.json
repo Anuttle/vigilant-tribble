@@ -1,0 +1,204 @@
+{
+  "id": "omaha",
+  "name": "Omaha",
+  "region": "Nebraska",
+  "blurb": "The brick Old Market, downtown towers and a footbridge over the Missouri River in Omaha, Nebraska, from real map data.",
+  "center": [
+    41.2606,
+    -95.9275
+  ],
+  "size": [
+    1536,
+    1600
+  ],
+  "up": 0,
+  "landmarks": [
+    {
+      "kind": "suspension",
+      "name": "Bob Kerrey Pedestrian Bridge",
+      "height": 64,
+      "deck": 16,
+      "width": 6,
+      "towers": [
+        0.5
+      ],
+      "stayed": true,
+      "color": "#e4e8ea",
+      "stone": "#e4e8ea",
+      "from": [
+        41.26561,
+        -95.92256
+      ],
+      "to": [
+        41.265513,
+        -95.921271
+      ]
+    },
+    {
+      "kind": "suspension",
+      "name": "Bob Kerrey Pedestrian Bridge",
+      "height": 64,
+      "deck": 16,
+      "width": 6,
+      "towers": [
+        0.5
+      ],
+      "stayed": true,
+      "color": "#e4e8ea",
+      "stone": "#e4e8ea",
+      "from": [
+        41.265352,
+        -95.920844
+      ],
+      "to": [
+        41.2646,
+        -95.91993
+      ]
+    }
+  ],
+  "homes": {
+    "center": [
+      41.256,
+      -95.932
+    ],
+    "reach": 650,
+    "maxArea": 1500,
+    "maxHeight": 45
+  },
+  "places": {
+    "techhub": {
+      "name": "Old Market Works",
+      "near": [
+        41.2555,
+        -95.9335
+      ],
+      "minArea": 500
+    },
+    "cityhall": {
+      "name": "City Hall Annex",
+      "near": [
+        41.2595,
+        -95.935
+      ],
+      "minArea": 500
+    },
+    "library": {
+      "name": "Farnam Library",
+      "near": [
+        41.258,
+        -95.935
+      ],
+      "minArea": 500
+    },
+    "depot": {
+      "name": "Union Storehouse",
+      "near": [
+        41.254,
+        -95.9285
+      ],
+      "minArea": 500
+    },
+    "hospital": {
+      "name": "Riverfront Hospital",
+      "near": [
+        41.262,
+        -95.934
+      ],
+      "minArea": 700
+    },
+    "school": {
+      "name": "Capitol School",
+      "near": [
+        41.261,
+        -95.936
+      ],
+      "minArea": 500
+    },
+    "cafe": {
+      "name": "Old Market Café",
+      "near": [
+        41.2557,
+        -95.931
+      ],
+      "minArea": 250
+    },
+    "bar": {
+      "name": "The Boxcar",
+      "near": [
+        41.255,
+        -95.932
+      ],
+      "minArea": 250
+    },
+    "gym": {
+      "name": "Jackson Street Gym",
+      "near": [
+        41.2545,
+        -95.9325
+      ],
+      "minArea": 300
+    },
+    "market": {
+      "name": "Howard Street Market",
+      "near": [
+        41.2557,
+        -95.9295
+      ],
+      "minArea": 300
+    },
+    "park": {
+      "name": "Riverfront Park",
+      "open": [
+        41.2585,
+        -95.926
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "plaza": {
+      "name": "Farnam Green",
+      "open": [
+        41.258,
+        -95.929
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "sawmill": {
+      "name": "Missouri Sawmill",
+      "open": [
+        41.262,
+        -95.925
+      ],
+      "radius": 8,
+      "reach": 520
+    },
+    "farm": {
+      "name": "River Garden",
+      "open": [
+        41.261,
+        -95.926
+      ],
+      "radius": 10,
+      "reach": 520
+    },
+    "pines": {
+      "name": "Riverbank Grove",
+      "open": [
+        41.264,
+        -95.924
+      ],
+      "radius": 9,
+      "reach": 520
+    },
+    "quarry": {
+      "name": "River Stone Yard",
+      "open": [
+        41.257,
+        -95.924
+      ],
+      "radius": 9,
+      "reach": 520
+    }
+  }
+}

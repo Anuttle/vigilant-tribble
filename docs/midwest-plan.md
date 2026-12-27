@@ -17,7 +17,7 @@ One-metre blocks everywhere would mean about 2 trillion columns. Duluth's 1.4 km
 
 | Level | Block size | Covers | Size | Made |
 |---|---|---|---|---|
-| **Region** | about 1 km | all 12 states and the lakes | est. 2–4 MB | once, shipped with the game |
+| **Region** | 2 km | all 12 states and the lakes | 0.4 MB | once, shipped with the game |
 | **Town** | 1 m | a 1–2 km² centre | 170–335 KB each | ahead of time, loaded when opened |
 | **Anywhere** | 1 m | any spot you pick | 170–335 KB each | on request (needs a server) |
 
@@ -25,7 +25,7 @@ You start above the region, pick a town, and drop in. Traveling between towns is
 
 ## Stages
 
-*Progress: stages 0 and 1 are done. Three towns are playable: Duluth, St. Louis and Dubuque.*
+*Progress: stages 0 to 3 are done. The region map works, with one playable town in each of the 12 states.*
 
 ### 0. Duluth — done
 One-metre blocks from real data, people living in real buildings, streets used for routes, a working Lift Bridge, and a converter that takes any town's settings file.
@@ -38,28 +38,28 @@ What this should flush out: water level found automatically (Duluth's is typed i
 *Result:* both pass the map tests, and adding a town now takes only a settings file. The converter learned to find the water level itself, keep ponds above river level, put piers under long bridges, and place landmarks that aren't buildings (the Arch, a cable railway, a river tow). Shorelines agree 90% in St. Louis and 96% in Dubuque.
 *Learned:* towns take 170–335 KB rather than 175 KB, mostly because of wooded hills and mapped trees.
 
-### 2. The region map
-Land height, lakes, major rivers, state borders, main highways and railways, and cities sized by population, in the same block style. Towns you can visit are marked; clicking one flies the camera down.
-*Done when:* all 12 states are recognisable and every finished town opens from the map.
+### 2. The region map — done
+Land height, lakes, major rivers, state borders, main highways and railways, land cover, and cities sized by population, in 2 km blocks with 40 m of height each. Every finished town has a pin; choosing one flies the camera down into it. There is a night view with city lights.
+*Result:* about 0.4 MB, far below the estimate. Towns place themselves on the map from their coordinates, so adding one never means rebuilding the region.
 
-### 3. One town per state
+### 3. One town per state — done
 
-| State | Town | What it adds |
+| State | Town | What it shows |
 |---|---|---|
-| Minnesota | Duluth | done |
-| Missouri | St. Louis | done |
-| Iowa | Dubuque | done |
-| Illinois | Chicago, the Loop | skyscrapers, moving river bridges |
-| Wisconsin | Milwaukee | lakefront, Third Ward |
-| Michigan | Marquette | ore dock, Lake Superior |
-| Ohio | Cincinnati | hills, Roebling Bridge |
-| Indiana | Indianapolis | Monument Circle, flat grid |
-| Nebraska | Omaha | Old Market, Missouri River |
-| Kansas | Wichita | river confluence, prairie |
-| South Dakota | Deadwood | gulch, old main street |
-| North Dakota | Fargo | flat Red River valley, railway |
+| Minnesota | Duluth | the Lift Bridge, steep streets down to the lake |
+| Missouri | St. Louis | the Arch, the Mississippi |
+| Iowa | Dubuque | bluffs, a cable railway |
+| Illinois | Chicago, the Loop | skyscrapers up to 442 m, the river, Millennium Park |
+| Wisconsin | Milwaukee | City Hall's clock tower, the lakefront, Third Ward |
+| Michigan | Marquette | the ore dock, Lake Superior |
+| Ohio | Cincinnati | the Roebling Suspension Bridge, the Ohio River |
+| Indiana | Indianapolis | Monument Circle, the Statehouse, the canal |
+| Nebraska | Omaha | Old Market, the curved footbridge over the Missouri |
+| Kansas | Wichita | the Arkansas River, Century II |
+| South Dakota | Deadwood | a gulch with an old main street |
+| North Dakota | Fargo | the winding Red River, the railway |
 
-These are suggestions; each swap costs one settings file. Chicago comes last because it is the heaviest to draw.
+*Learned:* a lake above river level (Omaha) must not count against the shoreline check; steep wild slopes (Deadwood) need bigger blocks to stay drawable. *Left out:* Chicago's bridges don't open, and its elevated trains don't run.
 
 ### 4. People who belong to the region
 Families keep relatives in other towns, can move or commute between them, and send news. Only the town you are in runs in full detail; the others move ahead in simple daily steps. Local jobs, weather and seasons differ by place: ore docks, grain elevators, dairy, car plants.
@@ -77,8 +77,8 @@ Tokens are for new writing only, like the earlier estimates; total use counts se
 | Stage | New tokens (rough) |
 |---|---|
 | 1. Two test towns | done |
-| 2. Region map | 80,000–150,000 |
-| 3. Nine more towns | 45,000–180,000 |
+| 2. Region map | done |
+| 3. Nine more towns | done |
 | 4. Linked towns | 60,000–120,000 |
 | 5. Any place on request | 60,000–120,000, plus hosting |
 | Digging and collapse | 60,000–120,000 |
@@ -91,8 +91,9 @@ Every stage leaves a playable game, so we can stop after any of them.
 |---|---|---|
 | Height | US Geological Survey 3DEP | public domain |
 | Buildings, streets, water, parks | Overture Maps (largely OpenStreetMap) | ODbL: visible credit, and changed map data must be shared under the same terms |
-| Borders, city populations | US Census Bureau | public domain |
-| Canadian shore and lake beds | to be chosen in stage 2 | to check |
+| Borders, lakes, rivers, highways, cities (region map) | Natural Earth | public domain |
+| Land cover (region map) | USGS National Land Cover Database | public domain |
+| Height (region map) | Mapzen terrain tiles (USGS and others) | credit required |
 
 ## Checks for every town
 
@@ -112,4 +113,4 @@ Every stage leaves a playable game, so we can stop after any of them.
 
 ## Next step
 
-Stage 2, the region map: with three towns in three states, it now has somewhere to fly to.
+Stage 4, linked towns: relatives in other towns, moving and commuting. Or the digging and collapse work, which every town would gain at once.
