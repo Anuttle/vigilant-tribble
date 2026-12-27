@@ -34,6 +34,18 @@ function storage() {
   }
 }
 
+const BAD_SAVE = 'That saved game can’t be opened. It may be damaged or from another version.';
+
+/** Open a save, or null if it is damaged or from another version. The save itself is left alone. */
+function readSave(saved) {
+  try {
+    return loadGame(saved);
+  } catch (err) {
+    console.warn('Could not open the saved game:', err);
+    return null;
+  }
+}
+
 async function startGame(game, { film = false } = {}) {
   const { map } = game.world.era;
   if (map) app.innerHTML = `<div class="menu"><p class="tagline">Building ${esc(game.world.era.settingName)}, block by block…</p></div>`;
@@ -51,8 +63,10 @@ async function startGame(game, { film = false } = {}) {
     },
     onLoad: () => {
       const saved = storage()?.getItem(SAVE_KEY);
-      if (saved) startGame(loadGame(saved));
-      else view.toast('No saved game yet.', 'warn');
+      if (!saved) return view.toast('No saved game yet.', 'warn');
+      const game = readSave(saved);
+      if (game) startGame(game);
+      else view.toast(BAD_SAVE, 'warn');
     },
     onMenu: showMenu,
     onRegion: View3D && hasWebGL() ? () => showRegion(map?.id) : null,
@@ -129,7 +143,12 @@ function showMenu() {
       <label class="seed">World seed <input id="seed" placeholder="random" autocomplete="off"></label>
     </div>`;
 
-  app.querySelector('[data-continue]')?.addEventListener('click', () => startGame(loadGame(saved)));
+  app.querySelector('[data-continue]')?.addEventListener('click', (e) => {
+    const game = readSave(saved);
+    if (game) return startGame(game);
+    e.currentTarget.disabled = true;
+    e.currentTarget.textContent = BAD_SAVE;
+  });
   app.querySelectorAll('[data-era]').forEach((btn) =>
     btn.addEventListener('click', () => startGame(createGame({ eraId: btn.dataset.era, seed: chosenSeed() }))),
   );

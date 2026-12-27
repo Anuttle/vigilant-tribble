@@ -301,7 +301,7 @@ export class GameView {
       e.preventDefault();
       this.setSpeed(this.speed === 0 ? this.resumeSpeed ?? 1 : 0);
     } else if (['1', '2', '3'].includes(e.key)) this.setSpeed(Number(e.key));
-    else if (e.key === 'p' && this.selectedId) this.command('possess');
+    else if (e.key.toLowerCase() === 'p' && this.selectedId) this.command('possess');
     else if (e.key === 'e' || e.key === 'E') this.interactNearby();
     else if (e.key === 'Escape') {
       if (this.modal) this.closeModal();

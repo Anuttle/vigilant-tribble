@@ -8,7 +8,7 @@ export { feel };
 import { getRelationship, adjustRelationship, compatibility, isFamily } from '../relationships.js';
 import { stageOf } from '../lifeStages.js';
 import { formPartnership, marry, breakUp, canHaveChildren, conceive } from '../family.js';
-import { openJobs, isShiftTime, minutesLeftInShift, hourlyPay, assignJob, leaveJob } from '../jobs.js';
+import { openJobs, isShiftTime, minutesLeftInShift, hourlyPay, assignJob, leaveJob, withArticle } from '../jobs.js';
 import { jobOf } from '../locations.js';
 
 /**
@@ -234,7 +234,7 @@ export function workAction({ id = 'work', label = 'Go to work', needs = { energy
       const earned = actor.activity?.progress?.earned ?? 0;
       if (actor.needs.energy < 25) addMoodlet(world, actor, feel('tense', 'Exhausting shift', -6, 4));
       else if (actor.needs.fun > 50) addMoodlet(world, actor, feel('confident', 'Good day at work', 5, 4));
-      return `${fullName(actor)} finished a shift as a ${job?.title ?? 'worker'} (earned ${world.era.formatMoney(earned)}).`;
+      return `${fullName(actor)} finished a shift as ${withArticle(job?.title ?? 'worker')} (earned ${world.era.formatMoney(earned)}).`;
     },
     ...rest,
   });
@@ -607,6 +607,9 @@ export function standardSocialActions({ overrides = {}, exclude = [] } = {}) {
       available: ({ actor, target }) =>
         (actor.partnerId === target.id && !actor.married && getRelationship(actor, target.id).romance >= 60) ||
         'need a serious, unmarried partner',
+      // Both may propose at once: whoever finishes first settles it.
+      continueWhile: ({ actor, target }) =>
+        actor.partnerId !== target.id ? 'they are no longer together' : !actor.married || 'they are already married',
       score: ({ actor, target }) => (getRelationship(actor, target.id).romance - 55) / 4,
       onSuccess: ({ world, actor, target }) => {
         marry(world, actor, target);
@@ -631,6 +634,8 @@ export function standardSocialActions({ overrides = {}, exclude = [] } = {}) {
         if (ctx.actor.householdId !== ctx.target.householdId) return 'you need to live together';
         return canHaveChildren(ctx.world, ctx.actor, ctx.target);
       },
+      continueWhile: ({ world, actor, target }) =>
+        actor.partnerId !== target.id ? 'they are no longer together' : canHaveChildren(world, actor, target),
       score: ({ world, household }) => {
         const kids = (household?.memberIds ?? []).filter((id) => ['baby', 'child'].includes(stageOf(world, world.getCharacter(id)))).length;
         return kids >= 2 ? -25 : -6;
@@ -911,6 +916,7 @@ export function standardSocialActions({ overrides = {}, exclude = [] } = {}) {
       needs: { social: -10, fun: -20 },
       available: ({ actor, target }) => actor.partnerId === target.id || 'not your partner',
       score: ({ actor, target }) => -40 + (getRelationship(actor, target.id).romance < 5 ? 45 : 0),
+      continueWhile: ({ actor, target }) => actor.partnerId === target.id || 'they are no longer together',
       onSuccess: ({ world, actor, target }) => {
         breakUp(world, actor, target);
         return undefined;
