@@ -28,6 +28,7 @@ TYPES = ['building', 'segment', 'connector', 'water', 'land', 'land_use', 'infra
 
 # Surface codes, shared with src/ui/three/voxelTerrain.js
 WATER, GRASS, ROAD, PAVED, SAND, ROCK, PARKING, FOREST, RAIL, PATH = range(10)
+POND = 11  # water above the main water level (10 is a crater, made in play)
 GROUND_OFFSET = 8  # stored height = blocks above the water + 8
 ROAD_WIDTH = dict(motorway=11, trunk=11, primary=12, secondary=11, tertiary=10, residential=9, unclassified=8,
                   living_street=7, service=5, pedestrian=6, footway=2.4, cycleway=3, path=2, steps=2.4, track=3)
@@ -64,6 +65,12 @@ class Frame:
 def fetch(cfg, frame, cache):
     cache.mkdir(parents=True, exist_ok=True)
     box = frame.bbox()
+    # A changed centre or size needs new downloads.
+    stamp = cache / 'box.json'
+    if not stamp.exists() or json.loads(stamp.read_text()) != [round(v, 6) for v in box]:
+        for old in cache.iterdir():
+            old.unlink()
+        stamp.write_text(json.dumps([round(v, 6) for v in box]))
 
     def overture(kind):
         out = cache / f'{kind}.geojson'
@@ -158,8 +165,12 @@ class Builder:
         lon, lat = self.f.lonlat(gx, gy)
         i = np.clip((lon - x0) / (x1 - x0) * dem.shape[1], 0, dem.shape[1] - 1).astype(int)
         j = np.clip((y1 - lat) / (y1 - y0) * dem.shape[0], 0, dem.shape[0] - 1).astype(int)
-        self.level = self.cfg.get('waterLevel', float(np.percentile(dem, 1)))
-        self.height = dem[j, i] - self.level
+        height = dem[j, i]
+        # The level of the biggest body of water in view, unless the settings say.
+        water = [self.geom(f) for f in self.data['water'] if 'Polygon' in f['geometry']['type']]
+        found = [height[m] for m in (self.mask([g]) for g in sorted(water, key=lambda g: -g.area)[:4]) if m.sum() > 4000]
+        self.level = self.cfg.get('waterLevel') or float(np.median(found[0]) if found else np.percentile(height, 1) - 1)
+        self.height = height - self.level
 
     def surfaces(self):
         g = self.geom
@@ -193,6 +204,13 @@ class Builder:
         s[self.water] = WATER
         self.surface = s
         self.ground = np.where(self.water, -3, np.maximum(1, np.round(self.height))).astype(int)
+        # Ponds and pools that sit above the main water level: flat, at their own height.
+        for f in self.data['water']:
+            if 'Polygon' in f['geometry']['type']:
+                m = self.mask([g(f)]) & ~self.water
+                if 30 < m.sum() and np.median(self.height[m]) > 1.5 and m.sum() > 0.8 * self.mask([g(f)]).sum():
+                    self.surface[m] = POND
+                    self.ground[m] = max(1, int(np.percentile(self.ground[m], 20)))
 
     def check_alignment(self, water):
         """Stop if the mapped shoreline and the low ground disagree: a sign the two sources are offset."""
@@ -206,6 +224,7 @@ class Builder:
 
     def streets(self):
         self.deck = np.zeros((self.d, self.w), int)
+        self.piers = []
         self.lift = None
         lift = self.cfg.get('liftBridge')
         order = ['rail', 'path', 'steps', 'footway', 'cycleway', 'track', 'service', 'pedestrian', 'living_street', 'unclassified', 'residential',
@@ -234,7 +253,7 @@ class Builder:
                 at = max(at, b)
         for cls in order:
             code = RAIL if cls == 'rail' else PATH if cls in ('path', 'footway', 'cycleway', 'steps', 'track') else PAVED if cls == 'pedestrian' else ROAD
-            m = self.mask(parts[cls], ROAD_WIDTH.get(cls, 3.4)) & ~self.water
+            m = self.mask(parts[cls], ROAD_WIDTH.get(cls, 3.4)) & ~self.water & (self.surface != POND)
             if code == PATH:
                 m &= self.surface != ROAD
             self.surface[m] = code
@@ -243,6 +262,8 @@ class Builder:
             if line.length < 6:
                 continue
             ends = [self.solid_near(line.interpolate(t, normalized=True)) for t in (0, 1)]
+            # A bridge that leaves the map stays level to the edge.
+            ends = [h if h is not None else next((e for e in ends if e is not None), 1) for h in ends]
             m = self.mask([line], ROAD_WIDTH.get(cls, 3.4))
             if lift and lift_match(line, self.f.grid(lift['at'][1], lift['at'][0])):
                 a, b = line.interpolate(0, normalized=True), line.interpolate(1, normalized=True)
@@ -260,9 +281,25 @@ class Builder:
             if len(cells) > 0.4 * m.sum():
                 for y, x, h in cells:
                     self.deck[y, x] = max(self.deck[y, x], h)
+                if not (self.lift and ends == [self.lift['deck']] * 2 and lift_match(line, self.f.grid(lift['at'][1], lift['at'][0]))):
+                    self.stand(line, ROAD_WIDTH.get(cls, 3.4))
+
+    def stand(self, line, width):
+        """Piers under a long bridge, wherever they don't block a road below."""
+        gap = 26 if line.length < 200 else 60
+        for s in np.arange(gap / 2, line.length, gap):
+            p, q = line.interpolate(s), line.interpolate(min(line.length, s + 1))
+            n = math.hypot(q.x - p.x, q.y - p.y) or 1
+            for side in ((-1, 1) if width > 7 else (0,)):
+                off = side * (width / 2 - 1.5)
+                x, y = int(p.x - (q.y - p.y) / n * off), int(p.y + (q.x - p.x) / n * off)
+                if 1 < x < self.w - 2 and 1 < y < self.d - 2 and self.deck[y, x] > self.ground[y, x] + 2 and self.surface[y, x] not in (ROAD, RAIL):
+                    self.piers.append([x, y, int(self.deck[y, x])])
 
     def solid_near(self, p, r=5):
         x, y = int(p.x), int(p.y)
+        if not (0 <= x < self.w and 0 <= y < self.d):
+            return None
         box = self.ground[max(0, y - r):max(0, y + r + 1), max(0, x - r):max(0, x + r + 1)]
         return int(np.percentile(box, 80)) if box.size else 1
 
@@ -270,10 +307,11 @@ class Builder:
         self.bid = np.zeros((self.d, self.w), np.uint16)
         self.blds = [None]
         heights = self.cfg.get('heights', {})
+        skip = {m['building'] for m in self.cfg.get('landmarks', []) if 'building' in m}
         for f in self.data['building']:
             p = f['properties']
             g = self.geom(f)
-            if p.get('is_underground') or 'Polygon' not in g.geom_type:
+            if p.get('is_underground') or 'Polygon' not in g.geom_type or ((p.get('names') or {}).get('primary')) in skip:
                 continue
             m = self.mask([g]) & (self.bid == 0)
             n = int(m.sum())
@@ -398,10 +436,10 @@ class Builder:
         cx, cy = self.f.grid(core['center'][1], core['center'][0]) if 'center' in core else (self.w / 2, self.d / 2)
         homes = []
         for i, b in enumerate(self.blds):
-            if not b or i in used or b['name'] and b['cls'] != 'apartments' or b['cls'] in ('garage', 'parking', 'roof', 'shed', 'church', 'hospital', 'office', 'hotel', 'retail', 'industrial', 'commercial'):
+            if not b or i in used or b['name'] and b['cls'] not in ('apartments', 'residential') or b['cls'] in ('garage', 'parking', 'roof', 'shed', 'church', 'hospital', 'office', 'hotel', 'retail', 'industrial', 'commercial'):
                 continue
             far = math.hypot(b['c'][0] - cx, b['c'][1] - cy)
-            if 60 < b['n'] < 700 and b['top'] - b['base'] < 20 and far < core.get('reach', 420):
+            if 60 < b['n'] < core.get('maxArea', 700) and b['top'] - b['base'] < core.get('maxHeight', 20) and far < core.get('reach', 420):
                 homes.append((far, i))
         self.homes = []
         for _, i in sorted(homes):
@@ -429,8 +467,15 @@ class Builder:
                 return max(hits, key=lambda i: self.blds[i]['n'])
             sys.exit(f'No building called "{spec["building"]}"')
         x, y = self.f.grid(spec['near'][1], spec['near'][0])
-        free = [i for i, b in enumerate(self.blds) if b and i not in used and not (b['name'] and not spec.get('named')) and b['n'] > spec.get('minArea', 150)]
-        return min(free, key=lambda i: math.hypot(self.blds[i]['c'][0] - x, self.blds[i]['c'][1] - y))
+        area = spec.get('minArea', 150)
+
+        def cost(i):
+            # Close, big enough, and preferably a building with no name of its own.
+            b = self.blds[i]
+            return math.hypot(b['c'][0] - x, b['c'][1] - y) + max(0, area - b['n']) * 0.4 + (90 if b['name'] else 0)
+
+        no = ('church', 'cathedral', 'chapel', 'garage', 'parking', 'shed', 'roof', 'stadium', 'house')
+        return min((i for i, b in enumerate(self.blds) if b and i not in used and b['cls'] not in no and b['n'] > 90), key=cost)
 
     def structure(self, i):
         """Where a real building stands and where its front door is: facing the nearest street."""
@@ -443,7 +488,7 @@ class Builder:
             n = math.hypot(dx, dy) or 1
             for sign in (1, -1):
                 ox, oy = p.x - dy / n * sign * 1.7, p.y + dx / n * sign * 1.7
-                if not (1 <= ox < self.w - 1 and 1 <= oy < self.d - 1) or self.bid[int(oy), int(ox)] or self.surface[int(oy), int(ox)] == WATER:
+                if not (1 <= ox < self.w - 1 and 1 <= oy < self.d - 1) or self.bid[int(oy), int(ox)] or self.surface[int(oy), int(ox)] in (WATER, POND):
                     continue
                 d, walls = self.approach(ox, oy)
                 score = d + walls * 25 + abs(self.ground[int(oy), int(ox)] - b['base']) * 3
@@ -454,7 +499,7 @@ class Builder:
 
     def pad(self, x, y, r, reach):
         """Level, empty ground near (x, y): flattened and reserved. None if there isn't any."""
-        blocked = (self.bid > 0) | (self.deck > 0) | self.taken | np.isin(self.surface, (WATER, ROAD, RAIL))
+        blocked = (self.bid > 0) | (self.deck > 0) | self.taken | np.isin(self.surface, (WATER, ROAD, RAIL, POND))
         best = None
         for oy in range(-reach, reach + 1, 4):
             for ox in range(-reach, reach + 1, 4):
@@ -477,6 +522,22 @@ class Builder:
         self.taken[box] = True
         return cx, cy
 
+    def landmarks(self):
+        """Things that aren't buildings: arches, cable railways, boats. Ends in grid metres."""
+        out = []
+        for m in self.cfg.get('landmarks', []):
+            if 'building' in m:
+                g = next(self.geom(f) for f in self.data['building'] if ((f['properties'].get('names') or {}).get('primary')) == m['building'])
+                c = g.centroid
+                far = max(g.exterior.coords, key=lambda p: math.hypot(p[0] - c.x, p[1] - c.y))
+                ends = [(c.x * 2 - far[0], c.y * 2 - far[1]), far]
+            else:
+                ends = [tuple(map(float, self.f.grid(lon, lat))) for lat, lon in (m['from'], m['to'])]
+            level = [int(self.ground[min(self.d - 1, max(0, int(y))), min(self.w - 1, max(0, int(x)))]) for x, y in ends]
+            keep = {k: v for k, v in m.items() if k not in ('building', 'from', 'to')}
+            out.append(dict(keep, **{'from': [round(v, 1) for v in ends[0]], 'to': [round(v, 1) for v in ends[1]], 'level': level}))
+        return out
+
     # ---- output
 
     def write(self, out):
@@ -493,7 +554,7 @@ class Builder:
             return p
 
         meta = dict(
-            id=cfg['id'], name=cfg['name'], region=cfg['region'], width=self.w, depth=self.d, center=cfg['center'],
+            id=cfg['id'], name=cfg['name'], region=cfg['region'], blurb=cfg['blurb'], width=self.w, depth=self.d, center=cfg['center'],
             bearing=round(self.f.bearing, 2), waterLevelMetres=round(self.level, 2),
             credits=['© OpenStreetMap contributors, Overture Maps Foundation (ODbL)', 'Building footprints: Microsoft, OpenStreetMap', 'Elevation: U.S. Geological Survey 3D Elevation Program'],
             places={k: shift(v) for k, v in self.out_places.items()}, homes=[shift(h) for h in self.homes],
@@ -507,17 +568,30 @@ class Builder:
         g = (np.clip(self.ground, -GROUND_OFFSET, 247) + GROUND_OFFSET).astype(np.uint8)
         delta = np.diff(g, axis=1, prepend=np.uint8(0)).astype(np.uint8)
         blds = np.array([[0, 0, 0]] + [[b['base'], b['top'], b['style']] for b in self.blds[1:]], np.uint8)
-        tree = np.array([[round(x * 8), round(y * 8)] for x, y in self.tree], '<u2')
         lift = self.lift and {('from' if k == 'from_' else k): v for k, v in self.lift.items()}
         body = dict(ground=pack(delta), surface=pack(self.surface), building=pack(self.bid.astype('<u2')), deck=pack(self.deck.astype(np.uint8)), buildings=pack(blds), trees=pack(tree))
+        marks = self.landmarks()
+        for m in marks:
+            # Room around cable railways and the feet of arches.
+            line, feet = LineString([m['from'], m['to']]), [Point(m['from']), Point(m['to'])]
+            self.tree = [t for t in self.tree if (line.distance(Point(t)) > 9 if m['kind'] == 'funicular' else min(f.distance(Point(t)) for f in feet) > 14)]
+        tree = np.array([[round(x * 8), round(y * 8)] for x, y in self.tree], '<u2')
+        extras = dict(piers=self.piers, landmarks=marks, domes=[i for i, b in enumerate(self.blds) if b and b['name'] in cfg.get('domes', [])])
         streets = dict(nodes=[v for p in self.nodes for v in p], edges=self.edges)
-        (out / 'terrain.js').write_text('// Made by tools/gis/build_map.py. Do not edit.\nexport const lift = %s;\nexport const streets = %s;\nexport const layers = %s;\n' % (
-            json.dumps(lift), json.dumps(streets, separators=(',', ':')), json.dumps(body, separators=(',\n', ':'))))
+        (out / 'terrain.js').write_text('// Made by tools/gis/build_map.py. Do not edit.\nexport const lift = %s;\nexport const extras = %s;\nexport const streets = %s;\nexport const layers = %s;\n' % (
+            json.dumps(lift), json.dumps(extras, separators=(',', ':')), json.dumps(streets, separators=(',', ':')), json.dumps(body, separators=(',\n', ':'))))
         for name in ('index.js', 'terrain.js'):
             print(f'{out / name}: {(out / name).stat().st_size // 1024} KB')
 
+    @staticmethod
+    def register(maps):
+        """List every built map, so a new town needs no code."""
+        ids = sorted(p.parent.name for p in maps.glob('*/index.js'))
+        (maps / 'registry.js').write_text('// Made by tools/gis/build_map.py. Do not edit.\n' + ''.join(f"import {{ map as {i} }} from './{i}/index.js';\n" for i in ids)
+                                         + '\nexport const MAPS = { %s };\n\nexport const TERRAIN = {\n%s};\n' % (', '.join(ids), ''.join(f"  {i}: () => import('./{i}/terrain.js'),\n" for i in ids)))
+
     def preview(self, path):
-        colors = np.array([[70, 130, 180], [120, 170, 90], [90, 90, 95], [185, 180, 170], [225, 205, 150], [140, 135, 130], [120, 120, 125], [60, 120, 60], [120, 100, 80], [205, 190, 160]], np.uint8)
+        colors = np.array([[70, 130, 180], [120, 170, 90], [90, 90, 95], [185, 180, 170], [225, 205, 150], [140, 135, 130], [120, 120, 125], [60, 120, 60], [120, 100, 80], [205, 190, 160], [0, 0, 0], [90, 150, 190]], np.uint8)
         img = colors[self.surface].astype(float)
         gy, gx = np.gradient(blur(self.ground.astype(np.float32), 2))
         img *= np.clip(1 - gx * 0.4 - gy * 0.25, 0.55, 1.3)[..., None]
@@ -569,5 +643,6 @@ if __name__ == '__main__':
     print(f'{cfg["name"]}: {b.w}x{b.d} m, turned {b.f.bearing:.1f}°, {len(b.blds) - 1} buildings, {len(b.nodes)} street nodes, {len(b.tree)} trees, '
           f'{len(b.homes)} homes, {len(b.lots)} free lots, heights {b.ground.min()}..{b.ground.max()}, lift bridge: {bool(b.lift)}')
     b.write(ROOT / 'src/maps' / cfg['id'])
+    b.register(ROOT / 'src/maps')
     if args.preview:
         b.preview(args.preview)

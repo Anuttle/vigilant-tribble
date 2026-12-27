@@ -1,19 +1,15 @@
-import { map as duluth } from './duluth/index.js';
+import { MAPS, TERRAIN } from './registry.js';
 
 /**
  * Real places, made by tools/gis/build_map.py. Each has a small part the
  * simulation uses (`map`: where places, homes and free lots are) and a big
  * part only the 3D view needs (the block grid), loaded on demand.
  */
-export const MAPS = { duluth };
-
-const TERRAIN = {
-  duluth: () => import('./duluth/terrain.js'),
-};
+export { MAPS };
 
 /** Load and unpack a map's block grid. */
 export async function loadTerrain(id) {
-  const { layers, streets, lift } = await TERRAIN[id]();
+  const { layers, streets, lift, extras } = await TERRAIN[id]();
   const { width, depth } = MAPS[id];
   const raw = Object.fromEntries(await Promise.all(Object.entries(layers).map(async ([k, v]) => [k, await inflate(v)])));
   // Heights are stored as differences along each row, offset by 8.
@@ -35,6 +31,7 @@ export async function loadTerrain(id) {
     trees: new Uint16Array(raw.trees.buffer), // x, y in eighths of a metre
     streets,
     lift,
+    extras, // bridge piers, domes, and landmarks that aren't buildings
   };
 }
 

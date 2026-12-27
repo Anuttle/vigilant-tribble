@@ -1,0 +1,157 @@
+{
+  "id": "dubuque",
+  "name": "Dubuque",
+  "region": "Iowa",
+  "blurb": "Bluffs above the Mississippi, a cable railway, the Shot Tower and old downtown Dubuque, Iowa, from real map data.",
+  "center": [
+    42.499,
+    -90.6632
+  ],
+  "size": [
+    1152,
+    1536
+  ],
+  "up": 250,
+  "domes": [
+    "Dubuque County Courthouse"
+  ],
+  "landmarks": [
+    {
+      "kind": "funicular",
+      "name": "Fenelon Place Elevator",
+      "from": [
+        42.4966102,
+        -90.6686814
+      ],
+      "to": [
+        42.4963546,
+        -90.669381
+      ]
+    }
+  ],
+  "homes": {
+    "center": [
+      42.4985,
+      -90.6685
+    ],
+    "reach": 520
+  },
+  "places": {
+    "techhub": {
+      "name": "Roshek Building",
+      "building": "Roshek Building"
+    },
+    "cityhall": {
+      "name": "County Courthouse",
+      "building": "Dubuque County Courthouse"
+    },
+    "library": {
+      "name": "Bluffside Library",
+      "near": [
+        42.499,
+        -90.6687
+      ],
+      "minArea": 400
+    },
+    "depot": {
+      "name": "Novelty Iron Works",
+      "building": "Novelty Iron Works"
+    },
+    "hospital": {
+      "name": "Bluff Street Hospital",
+      "near": [
+        42.4972,
+        -90.6664
+      ],
+      "minArea": 500
+    },
+    "school": {
+      "name": "Downtown School",
+      "near": [
+        42.5012,
+        -90.669
+      ],
+      "minArea": 500
+    },
+    "cafe": {
+      "name": "Cable Car Café",
+      "near": [
+        42.4972,
+        -90.668
+      ],
+      "minArea": 120
+    },
+    "bar": {
+      "name": "The Shot Glass",
+      "near": [
+        42.4996,
+        -90.6655
+      ],
+      "minArea": 150
+    },
+    "gym": {
+      "name": "Millwork Gym",
+      "near": [
+        42.503,
+        -90.6636
+      ],
+      "minArea": 300
+    },
+    "market": {
+      "name": "Main Street Market",
+      "near": [
+        42.5006,
+        -90.6664
+      ],
+      "minArea": 250
+    },
+    "park": {
+      "name": "Washington Park",
+      "open": [
+        42.499,
+        -90.6678
+      ],
+      "radius": 10
+    },
+    "plaza": {
+      "name": "Town Clock Plaza",
+      "open": [
+        42.5,
+        -90.6665
+      ],
+      "radius": 8
+    },
+    "sawmill": {
+      "name": "Harbor Sawmill",
+      "open": [
+        42.4975,
+        -90.659
+      ],
+      "radius": 8
+    },
+    "farm": {
+      "name": "Millwork Community Garden",
+      "open": [
+        42.503,
+        -90.6625
+      ],
+      "radius": 10
+    },
+    "pines": {
+      "name": "Bluff Top Grove",
+      "open": [
+        42.4985,
+        -90.6705
+      ],
+      "radius": 9
+    },
+    "quarry": {
+      "name": "Harbor Stone Yard",
+      "open": [
+        42.499,
+        -90.659
+      ],
+      "radius": 9
+    }
+  }
+}

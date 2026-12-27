@@ -696,7 +696,7 @@ export class WorldView3D {
   canSee(cam, look) {
     const { terrain } = this;
     const from = look.clone().setY(look.y + 1.2);
-    if (terrain.isVoxel && !terrain.clear(cam, from)) return false;
+    if (terrain.isVoxel && (terrain.inLeaves(cam) || !terrain.clear(cam, from))) return false;
     // Look from the camera, and a little beyond it, so nothing hugs the lens.
     const dir = from.clone().sub(cam);
     const length = dir.length();

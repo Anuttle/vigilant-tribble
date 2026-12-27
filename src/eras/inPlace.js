@@ -17,7 +17,7 @@ export function inPlace(era, map, extra = {}) {
     id: map.id,
     era: era.id,
     settingName: map.name,
-    map: { id: map.id, credits: map.credits },
+    map: { id: map.id, title: `${map.name}, ${map.region}`, credits: map.credits },
     locations,
     locationsById: Object.fromEntries(locations.map((l) => [l.id, l])),
     homes: { ...era.homes, sites: map.homes, lots: map.lots },

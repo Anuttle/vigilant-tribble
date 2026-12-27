@@ -1,0 +1,168 @@
+{
+  "id": "stlouis",
+  "name": "St. Louis",
+  "region": "Missouri",
+  "blurb": "The Gateway Arch, the Old Courthouse and downtown St. Louis, Missouri, beside the Mississippi, from real map data.",
+  "center": [
+    38.6266,
+    -90.187
+  ],
+  "size": [
+    1280,
+    1344
+  ],
+  "up": 285,
+  "heights": {
+    "Busch Stadium": 30
+  },
+  "domes": [
+    "Old Courthouse"
+  ],
+  "landmarks": [
+    {
+      "kind": "arch",
+      "name": "Gateway Arch",
+      "building": "Gateway Arch",
+      "height": 192
+    },
+    {
+      "kind": "towboat",
+      "name": "Mississippi towboat",
+      "from": [
+        38.619,
+        -90.1812
+      ],
+      "to": [
+        38.6335,
+        -90.179
+      ]
+    }
+  ],
+  "homes": {
+    "center": [
+      38.6285,
+      -90.19
+    ],
+    "reach": 560,
+    "maxArea": 2600,
+    "maxHeight": 75
+  },
+  "places": {
+    "techhub": {
+      "name": "Wainwright Building",
+      "building": "Wainwright Building"
+    },
+    "cityhall": {
+      "name": "Old Courthouse",
+      "building": "Old Courthouse"
+    },
+    "library": {
+      "name": "Old Post Office Library",
+      "building": "Old Post Office"
+    },
+    "depot": {
+      "name": "Riverfront Storehouse",
+      "near": [
+        38.6317,
+        -90.1838
+      ],
+      "minArea": 400
+    },
+    "hospital": {
+      "name": "Riverview Hospital",
+      "near": [
+        38.6245,
+        -90.189
+      ],
+      "minArea": 900
+    },
+    "school": {
+      "name": "Gateway School",
+      "near": [
+        38.63,
+        -90.1935
+      ],
+      "minArea": 700
+    },
+    "cafe": {
+      "name": "Cobblestone Café",
+      "near": [
+        38.6306,
+        -90.1845
+      ],
+      "minArea": 200
+    },
+    "bar": {
+      "name": "The Paddlewheel",
+      "near": [
+        38.6311,
+        -90.1849
+      ],
+      "minArea": 200
+    },
+    "gym": {
+      "name": "Broadway Gym",
+      "near": [
+        38.6272,
+        -90.1893
+      ],
+      "minArea": 300
+    },
+    "market": {
+      "name": "Olive Street Market",
+      "near": [
+        38.6284,
+        -90.191
+      ],
+      "minArea": 300
+    },
+    "park": {
+      "name": "Gateway Arch Grounds",
+      "open": [
+        38.6236,
+        -90.1862
+      ],
+      "radius": 10
+    },
+    "plaza": {
+      "name": "Kiener Plaza",
+      "open": [
+        38.6262,
+        -90.1902
+      ],
+      "radius": 10
+    },
+    "sawmill": {
+      "name": "North Riverfront Sawmill",
+      "open": [
+        38.6322,
+        -90.183
+      ],
+      "radius": 8
+    },
+    "farm": {
+      "name": "Archway Community Garden",
+      "open": [
+        38.6225,
+        -90.1868
+      ],
+      "radius": 10
+    },
+    "pines": {
+      "name": "North Grove",
+      "open": [
+        38.6272,
+        -90.1846
+      ],
+      "radius": 9
+    },
+    "quarry": {
+      "name": "South Bank Stone Yard",
+      "open": [
+        38.6217,
+        -90.1862
+      ],
+      "radius": 9
+    }
+  }
+}

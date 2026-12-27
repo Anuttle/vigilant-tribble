@@ -74,6 +74,7 @@ export class Sky {
     this.dome.scale.setScalar(scale);
     this.moon.scale.setScalar(scale);
     this.clouds.scale.set(scale, scale * 0.8, scale);
+    this.clouds.position.y = 120; // above any tower or arch
     // No clouds below: a city map sits on its own block of ground.
     for (const c of this.clouds.children) {
       c.visible = !c.userData.low;

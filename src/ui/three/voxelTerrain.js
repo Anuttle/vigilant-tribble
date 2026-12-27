@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { StreetNetwork } from '../../maps/streets.js';
 import { hash } from './kit.js';
+import { Landmarks } from './landmarks.js';
 import { LiftBridge } from './liftBridge.js';
 import { waterTexture } from './terrain.js';
 
@@ -20,8 +21,9 @@ const CHUNK = 64;
 const FLOOR = -14; // underside of the diorama
 const WATER_Y = -0.35;
 const [WATER, GRASS, ROAD, PAVED, SAND, ROCK, PARKING, FOREST, RAIL, PATH] = Array.from({ length: 10 }, (_, i) => i);
-const SURFACE = ['#4d6b6b', '#79ab58', '#55585e', '#b9b3a6', '#e2cd97', '#8d877f', '#6c6f75', '#4f8145', '#83715c', '#cbbd9d', '#6b5140'];
+const SURFACE = ['#4d6b6b', '#79ab58', '#55585e', '#b9b3a6', '#e2cd97', '#8d877f', '#6c6f75', '#4f8145', '#83715c', '#cbbd9d', '#6b5140', '#4f93b5'];
 const SCORCHED = 10;
+const POND = 11;
 const DIRT = '#7d5f42';
 const STONE = '#77716a';
 /** Wall and roof colours by building style (see build_map.py). */
@@ -75,6 +77,7 @@ export class VoxelTerrain {
     this.core = new THREE.Vector3(mean('x'), 0, mean('y'));
     this.core.y = Math.max(0, this.heightAt(this.core.x, this.core.z));
     this.buildWater();
+    this.landmarks = new Landmarks(this.group, map.extras, { ox: this.ox, oz: this.oz, waterY: WATER_Y, groundAt: (x, z) => this.heightAt(x, z) });
     if (map.lift) this.lift = new LiftBridge(this.group, map.lift, { ox: this.ox, oz: this.oz, waterY: WATER_Y });
   }
 
@@ -116,6 +119,7 @@ export class VoxelTerrain {
       top[k] = h;
       if (style === CHURCH && !deepest.has(b)) deepest.set(b, k);
     }
+    for (const b of map.extras.domes) this.raiseDome(top, b);
     for (const [b, k] of deepest) {
       for (let j = 0; j < 5; j++) {
         for (let i = 0; i < 5; i++) {
@@ -125,6 +129,23 @@ export class VoxelTerrain {
       }
     }
     return top;
+  }
+
+  /** A drum and dome over the middle of a building. */
+  raiseDome(top, b) {
+    const { building, buildings } = this.map;
+    let [n, x, y] = [0, 0, 0];
+    for (let k = 0; k < building.length; k++) if (building[k] === b) [n, x, y] = [n + 1, x + (k % this.w), y + Math.floor(k / this.w)];
+    const r = Math.max(5, Math.min(11, Math.round(Math.sqrt(n) / 7)));
+    const [cx, cy] = [Math.round(x / n), Math.round(y / n)];
+    const roof = buildings[b * 3 + 1];
+    for (let j = -r; j <= r; j++) {
+      for (let i = -r; i <= r; i++) {
+        const d = Math.hypot(i, j);
+        const k = (cy + j) * this.w + cx + i;
+        if (d <= r + 0.3 && building[k] === b) top[k] = roof + 7 + Math.round(Math.sqrt(Math.max(0, r * r - d * d)) * 1.15) + (d < 1.5 ? 5 : 0);
+      }
+    }
   }
 
   /** Feet level: ground, or the deck of a bridge. */
@@ -161,7 +182,7 @@ export class VoxelTerrain {
 
   walkable(x, z) {
     const k = this.index(x, z);
-    return k >= 0 && this.edge(x, z) < 0.998 && (this.deck[k] > 0 || this.surface[k] !== WATER);
+    return k >= 0 && this.edge(x, z) < 0.998 && (this.deck[k] > 0 || (this.surface[k] !== WATER && this.surface[k] !== POND));
   }
 
   /** Is a step to (x, z) from height `y` stopped by a wall or too tall a ledge? */
@@ -170,6 +191,13 @@ export class VoxelTerrain {
     if (k < 0) return true;
     if (this.building[k] && this.top[k] > y + 1.2) return true;
     return this.groundY(x, z) > y + 2.1;
+  }
+
+  /** Is this spot in or right beside a tree's leaves? */
+  inLeaves({ x, y, z }) {
+    if (y > this.heightAt(x, z) + 8) return false;
+    for (const dx of [-2.6, 0, 2.6]) for (const dz of [-2.6, 0, 2.6]) if (this.leafy.has(`${Math.floor((x + dx) / 4)},${Math.floor((z + dz) / 4)}`)) return true;
+    return false;
   }
 
   /** Nothing solid between two points? */
@@ -465,12 +493,14 @@ export class VoxelTerrain {
   plantTrees() {
     const { trees } = this.map;
     const kinds = [[], []];
+    this.leafy = new Set();
     for (let n = 0; n < trees.length; n += 2) {
       const x = trees[n] / 8 + this.ox;
       const z = trees[n + 1] / 8 + this.oz;
       if (this.holes.some((h) => Math.hypot(h.x - x, h.z - z) < 8)) continue;
       const k = this.index(x, z);
       if (k < 0) continue;
+      this.leafy.add(`${Math.floor(x / 4)},${Math.floor(z / 4)}`);
       const r = hash(`${n}t`);
       kinds[this.surface[k] === FOREST ? (r % 3 ? 0 : 1) : r % 4 ? 1 : 0].push({ x: Math.floor(x) + 0.5, y: this.ground[k], z: Math.floor(z) + 0.5, s: 0.85 + (r % 40) / 80, turn: ((r >> 4) % 4) * (Math.PI / 2) });
     }
@@ -498,6 +528,7 @@ export class VoxelTerrain {
     this.night.value = night;
     this.flow.offset.set(t * 0.004, -t * 0.007);
     this.lift?.update(t, dt, night);
+    this.landmarks.update(t);
   }
 }
 

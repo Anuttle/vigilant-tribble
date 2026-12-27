@@ -92,7 +92,7 @@ function showMenu() {
         ${ERAS.map(
           (era) => `<button class="era-card" data-era="${era.id}" style="--accent:${era.theme?.accent}">
             <span class="year">${formatYear(era.startYear)}</span>
-            <strong>${esc(era.name)}</strong>
+            <strong>${esc(era.map?.title ?? era.name)}</strong>
             <span>${esc(era.blurb ?? '')}</span>
             <span class="go">Start in ${esc(era.settingName)} →</span>
           </button>`,
@@ -108,7 +108,7 @@ function showMenu() {
       </div>
       <div class="film-start">
         <strong>🎬 Film a miniature society</strong>
-        <span>A founding village of 14 on a floating island. They gather, build and grow on their own while you direct the camera.</span>
+        <span>A founding village of 14, on a floating island or in a real town. They gather, build and grow on their own while you direct the camera.</span>
         <div>${ERAS.map((era) => `<button data-film-era="${era.id}" style="--accent:${era.theme?.accent}">${esc(era.settingName)}, ${formatYear(era.startYear)}</button>`).join('')}</div>
       </div>
       <p class="credits">Real map data: ${[...new Set(Object.values(MAPS).flatMap((m) => m.credits))].map(esc).join(' · ')}. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Licence</a></p>

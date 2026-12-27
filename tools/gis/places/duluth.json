@@ -2,10 +2,10 @@
   "id": "duluth",
   "name": "Duluth",
   "region": "Minnesota",
+  "blurb": "Canal Park, the Lift Bridge and downtown Duluth, Minnesota, rebuilt block by block from real map data.",
   "center": [46.78215, -92.09715],
   "size": [1024, 1344],
   "up": 315,
-  "waterLevel": 183.49,
   "heights": {},
   "liftBridge": {
     "name": "Aerial Lift Bridge",

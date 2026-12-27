@@ -3,17 +3,14 @@ import { medieval } from './medieval/index.js';
 import { inPlace } from './inPlace.js';
 import { MAPS } from '../maps/index.js';
 
-/** Eras set in real places. */
-const duluth = inPlace(modern, MAPS.duluth, {
-  name: 'Modern Day, Real Map',
-  blurb: 'Canal Park, the Lift Bridge and downtown Duluth, Minnesota, rebuilt block by block from real map data.',
-});
+/** Eras set in real places: every map the converter has made. */
+const places = Object.values(MAPS).map((map) => inPlace(modern, map, { name: 'Modern Day, Real Map', blurb: map.blurb }));
 
 /**
  * Era registry. To add an era: create src/eras/<id>/index.js exporting a
  * defineEra(...) result and register it here. Order = order shown in the UI.
  */
-export const ERAS = [modern, medieval, duluth];
+export const ERAS = [modern, medieval, ...places];
 
 /** Eras on the roadmap, shown as "coming soon" in the era picker. */
 export const PLANNED_ERAS = [

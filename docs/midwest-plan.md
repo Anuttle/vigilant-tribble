@@ -18,22 +18,25 @@ One-metre blocks everywhere would mean about 2 trillion columns. Duluth's 1.4 km
 | Level | Block size | Covers | Size | Made |
 |---|---|---|---|---|
 | **Region** | about 1 km | all 12 states and the lakes | est. 2–4 MB | once, shipped with the game |
-| **Town** | 1 m | a 1–2 km² centre | about 175 KB each | ahead of time, loaded when opened |
-| **Anywhere** | 1 m | any spot you pick | about 175 KB each | on request (needs a server) |
+| **Town** | 1 m | a 1–2 km² centre | 170–335 KB each | ahead of time, loaded when opened |
+| **Anywhere** | 1 m | any spot you pick | 170–335 KB each | on request (needs a server) |
 
 You start above the region, pick a town, and drop in. Traveling between towns is a trip on the region map, not a walk.
 
 ## Stages
 
+*Progress: stages 0 and 1 are done. Three towns are playable: Duluth, St. Louis and Dubuque.*
+
 ### 0. Duluth — done
 One-metre blocks from real data, people living in real buildings, streets used for routes, a working Lift Bridge, and a converter that takes any town's settings file.
 
-### 1. Prove it on two very different towns
+### 1. Prove it on two very different towns — done
 - **St. Louis, MO**: the Arch, a big river, taller buildings, a denser centre.
 - **Dubuque, IA**: steep bluffs, a small centre, the Mississippi.
 
 What this should flush out: water level found automatically (Duluth's is typed in), towns without a lake, landmarks that aren't buildings, thin data in smaller places, and much larger towers.
-*Done when:* both pass the map tests, and adding a town takes only a settings file.
+*Result:* both pass the map tests, and adding a town now takes only a settings file. The converter learned to find the water level itself, keep ponds above river level, put piers under long bridges, and place landmarks that aren't buildings (the Arch, a cable railway, a river tow). Shorelines agree 90% in St. Louis and 96% in Dubuque.
+*Learned:* towns take 170–335 KB rather than 175 KB, mostly because of wooded hills and mapped trees.
 
 ### 2. The region map
 Land height, lakes, major rivers, state borders, main highways and railways, and cities sized by population, in the same block style. Towns you can visit are marked; clicking one flies the camera down.
@@ -44,8 +47,8 @@ Land height, lakes, major rivers, state borders, main highways and railways, and
 | State | Town | What it adds |
 |---|---|---|
 | Minnesota | Duluth | done |
-| Missouri | St. Louis | the Arch (stage 1) |
-| Iowa | Dubuque | bluffs and river (stage 1) |
+| Missouri | St. Louis | done |
+| Iowa | Dubuque | done |
 | Illinois | Chicago, the Loop | skyscrapers, moving river bridges |
 | Wisconsin | Milwaukee | lakefront, Third Ward |
 | Michigan | Marquette | ore dock, Lake Superior |
@@ -62,7 +65,7 @@ These are suggestions; each swap costs one settings file. Chicago comes last bec
 Families keep relatives in other towns, can move or commute between them, and send news. Only the town you are in runs in full detail; the others move ahead in simple daily steps. Local jobs, weather and seasons differ by place: ore docks, grain elevators, dairy, car plants.
 
 ### 5. Open the whole map
-A small service runs the converter for any place someone picks and stores the result. This is the only stage that needs hosting and has running costs, and the current private page can't do it. Until then, more towns can simply be added ahead of time: 100 towns is about 18 MB, loaded one at a time.
+A small service runs the converter for any place someone picks and stores the result. This is the only stage that needs hosting and has running costs, and the current private page can't do it. Until then, more towns can simply be added ahead of time: 100 towns is roughly 17–34 MB, loaded one at a time.
 
 ### Alongside: digging, falling and collapse
 Craters already remove real blocks. Next: dig and place blocks, structures that fall when nothing holds them up, and simple flowing water. Only disturbed areas are simulated. It works for every town once built.
@@ -73,7 +76,7 @@ Tokens are for new writing only, like the earlier estimates; total use counts se
 
 | Stage | New tokens (rough) |
 |---|---|
-| 1. Two test towns | 30,000–60,000 |
+| 1. Two test towns | done |
 | 2. Region map | 80,000–150,000 |
 | 3. Nine more towns | 45,000–180,000 |
 | 4. Linked towns | 60,000–120,000 |
@@ -109,4 +112,4 @@ Every stage leaves a playable game, so we can stop after any of them.
 
 ## Next step
 
-Stage 1, starting with St. Louis: it tests the most new things at once.
+Stage 2, the region map: with three towns in three states, it now has somewhere to fly to.

@@ -50,7 +50,7 @@ While you're in control, you choose actions from the palette. Social actions ask
 
 ## Real places
 
-**Duluth, Minnesota** is the first town built from real map data: 1.0 × 1.3 km of downtown and Canal Park in one-metre blocks. Land height, streets, water, building outlines, most names and the Aerial Lift Bridge's position are real. Interiors, unknown building heights, window patterns, and the people and jobs are made up.
+Towns built from real map data in one-metre blocks: **Duluth, Minnesota** (Canal Park and the Lift Bridge), **St. Louis, Missouri** (the Arch, downtown and the riverfront) and **Dubuque, Iowa** (bluffs, the cable railway and the harbor). Land height, streets, water, building outlines and landmark positions are real. Interiors, unknown building heights, window patterns, and the people and jobs are made up.
 
 ```
 tools/gis/places/duluth.json   which part of the world, and which building plays which role
@@ -68,7 +68,7 @@ pip install -r tools/gis/requirements.txt
 python3 tools/gis/build_map.py tools/gis/places/<town>.json --preview preview.png
 ```
 
-and add it to `src/maps/index.js` and `src/eras/index.js`. The converter stops if the elevation and the map don't line up, and `npm test` checks doors, streets and homes for every map. The plan for the rest of the Midwest is in [docs/midwest-plan.md](docs/midwest-plan.md).
+That's all: the town appears on the menu. Optional settings cover `landmarks` (arches, cable railways, boats), `domes`, `heights` for buildings the data gets wrong, and a `liftBridge`. The converter stops if the elevation and the map don't line up, and `npm test` checks doors, streets and homes for every map. The plan for the rest of the Midwest is in [docs/midwest-plan.md](docs/midwest-plan.md).
 
 Map data © OpenStreetMap contributors (ODbL) and Overture Maps Foundation; elevation from the US Geological Survey (public domain). Keep these credits visible.
 

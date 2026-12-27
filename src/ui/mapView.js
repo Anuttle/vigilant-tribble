@@ -8,7 +8,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const GOLDEN_ANGLE = 2.399963;
 
 /** Map colours by surface code (see tools/gis/build_map.py): dark, so markers stand out. */
-const SURFACES = ['#1d4560', '#2f4a33', '#6b727c', '#434a50', '#6b6248', '#4a4a4a', '#4d545b', '#28442f', '#5a4d40', '#57584e'];
+const SURFACES = ['#1d4560', '#2f4a33', '#6b727c', '#434a50', '#6b6248', '#4a4a4a', '#4d545b', '#28442f', '#5a4d40', '#57584e', '#57584e', '#27506c'];
 const BUILDING = [94, 84, 80];
 
 /**
